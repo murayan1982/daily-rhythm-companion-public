@@ -197,6 +197,9 @@ void main() {
       expect(sounds, ['play']);
       await _tap(tester, _stop);
       expect(sounds, ['play', 'stop']);
+      await _tap(tester, _play);
+      await _tap(tester, _stop);
+      expect(sounds, ['play', 'stop', 'play', 'stop']);
       await _tap(tester, '会話を続ける');
       expect(requests, ['/v1/conversation/advice', '/v1/advice/voice']);
 
@@ -213,7 +216,7 @@ void main() {
       laterAudio.complete(Uint8List.fromList([2]));
       await tester.pumpAndSettle();
       expect(requests.last, '/v1/conversation/end');
-      expect(sounds.where((method) => method == 'play'), hasLength(1));
+      expect(sounds.where((method) => method == 'play'), hasLength(2));
     },
   );
 

@@ -154,7 +154,18 @@ A301OP の招待開発ビルドを USB 転送で Windows の検証用 Backend �
 
 A301OP で差し替え応答を HTTPS 検証する場合は、固定応答用の検証 DB と回数枠を使い、TLS 終端の背後で `scripts.public_advice_invite:create_chat_voice_test_app --factory` を起動する。`DRC_PUBLIC_BETA_PARTICIPANT_ID` に検証対象の参加者 ID、`DRC_PUBLIC_BETA_TEST_MP3` に検証環境で読める2 MiB 以下のテスト用 MP3 のパスを指定する。固定の返信本文と同じテスト音源を返すため、この試験では通信と再生を確認する。読み上げ内容と本文の一致は実プロバイダーの試験で確認する。
 
-実プロバイダーを使う構成では、通常の Gemini 招待設定に加えて `DRC_PUBLIC_BETA_PARTICIPANT_ID`、`DRC_PUBLIC_BETA_ELEVENLABS_API_KEY`、`DRC_PUBLIC_BETA_MINA_ELEVENLABS_VOICE_ID` と `requirements-public-chat-voice.txt` が必要。ソラ・レイの音声を使う場合は対応する `DRC_PUBLIC_BETA_SORA_ELEVENLABS_VOICE_ID`、`DRC_PUBLIC_BETA_REI_ELEVENLABS_VOICE_ID` を設定する。運営者停止は会話生成・音声合成にも適用する。外部公開と実プロバイダーの検証は後続工程で扱う。
+### A301OP での固定応答 HTTPS 実機確認（2026-11-29 JST）
+
+固定アドバイスが表示され、元の音声を1回再生して途中停止できた。停止後の2回目は再生できず、再試行の案内が出た。続いて同一セッションで3往復し、返信音声3件の再生・途中停止、会話終了後も元のアドバイスが表示されることを確認した。実機リクエストの HTTP ステータスは未採取。
+
+実プロバイダーを使う構成では、通常の Gemini 招待設定に加えて `DRC_PUBLIC_BETA_PARTICIPANT_ID`、`DRC_PUBLIC_BETA_ELEVENLABS_API_KEY`、`DRC_PUBLIC_BETA_MINA_ELEVENLABS_VOICE_ID` と `requirements-public-chat-voice.txt` が必要。ソラ・レイの音声を使う場合は対応する `DRC_PUBLIC_BETA_SORA_ELEVENLABS_VOICE_ID`、`DRC_PUBLIC_BETA_REI_ELEVENLABS_VOICE_ID` を設定する。運営者停止は会話生成・音声合成にも適用する。外部配布は後続工程で扱う。
+
+### A301OP での Gemini・ElevenLabs 公開 HTTPS 実機確認（2026-11-29 11:35 JST 頃）
+
+- 一時招待と対象参加者の設定で、A301OP の署名済み招待候補 APK を使用した。ミナのアドバイスが表示され、同じセッションで Gemini との会話を3往復し、返信3件の ElevenLabs 音声を再生できた（実機操作報告）。
+- APK は音声の聞き直し修正を含む作業ツリーからビルドした。アプリ ID は `io.github.murayan1982.dailyrhythmcompanion`、`versionName=4.1.0`、`versionCode=11`。
+- APK SHA-256 は `A8AD0F254665B2F5AF1DE209E0A5A349FFCB71CB171F063D33DCD18D0B6C83A2`。署名証明書の SHA-256 は既存候補の `271f75fe3b198baca94f31ae2b658c7bfc99881a2cc35c68fe89380bfecf8ce5` と一致し、A301OP への上書きインストールに成功した。
+- この実プロバイダー試験での初回アドバイスの読み上げ、停止後の聞き直し、実機リクエストの HTTP ステータスと実際の請求額は未記録。
 
 ## Windows の通常 FastAPI 起動で Gemini 招待制テストを有効にする
 

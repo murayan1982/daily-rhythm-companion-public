@@ -63,6 +63,10 @@ Future<Uint8List> readAdviceAudio(HttpClientResponse response) async {
   return bytes.takeBytes();
 }
 
+class AdviceAudioQuotaExceeded implements Exception {
+  const AdviceAudioQuotaExceeded();
+}
+
 class DebugAdvicePlayback extends ChangeNotifier {
   int _operation = 0;
   DebugAdviceVoice? _activeVoice;
@@ -106,6 +110,8 @@ class DebugAdvicePlayback extends ChangeNotifier {
       _status = null;
       notifyListeners();
       await voice.play(audio);
+    } on AdviceAudioQuotaExceeded {
+      failure = 'この音声の取得上限に達しました。';
     } catch (_) {
       failure = '音声を再生できませんでした。再試行できます。';
     }

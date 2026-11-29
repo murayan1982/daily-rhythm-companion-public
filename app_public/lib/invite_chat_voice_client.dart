@@ -26,6 +26,7 @@ class InviteChatVoiceClient {
   final String token;
   final InviteAdviceTransport _transport;
   final InviteAudioTransport _audioTransport;
+  final _audio = <(String?, String), Future<Uint8List>>{};
   static final _refPattern = RegExp(r'^[A-Za-z0-9_-]{32}$');
 
   Map<String, String> get _headers => {
@@ -96,20 +97,39 @@ class InviteChatVoiceClient {
   }
 
   Future<void> end(String sessionId) async {
+    _audio.removeWhere((key, _) => key.$1 == sessionId);
     await _json('end', {'session_id': sessionId});
   }
 
-  Future<Uint8List> adviceAudio(String ref) => _audioTransport(
-    endpoint.replace(path: '/v1/advice/voice'),
-    _headers,
-    jsonEncode({'advice_ref': ref}),
-  );
+  Future<Uint8List> adviceAudio(String ref) =>
+      _cachedAudio((null, ref), '/v1/advice/voice', {'advice_ref': ref});
 
-  Future<Uint8List> replyAudio(String sessionId, String ref) => _audioTransport(
-    endpoint.replace(path: '/v1/conversation/voice'),
-    _headers,
-    jsonEncode({'session_id': sessionId, 'voice_ref': ref}),
-  );
+  Future<Uint8List> replyAudio(String sessionId, String ref) =>
+      _cachedAudio((sessionId, ref), '/v1/conversation/voice', {
+        'session_id': sessionId,
+        'voice_ref': ref,
+      });
+
+  Future<Uint8List> _cachedAudio(
+    (String?, String) key,
+    String path,
+    Map<String, String> body,
+  ) async {
+    final pending = _audio.putIfAbsent(
+      key,
+      () => _audioTransport(
+        endpoint.replace(path: path),
+        _headers,
+        jsonEncode(body),
+      ),
+    );
+    try {
+      return await pending;
+    } catch (_) {
+      if (identical(_audio[key], pending)) _audio.remove(key);
+      rethrow;
+    }
+  }
 
   static Future<Uint8List> _fetchAudio(
     Uri url,
@@ -125,7 +145,11 @@ class InviteChatVoiceClient {
         headers.forEach(request.headers.set);
         request.headers.set(HttpHeaders.acceptHeader, 'audio/mpeg');
         request.add(utf8.encode(body));
-        return readAdviceAudio(await request.close());
+        final response = await request.close();
+        if (response.statusCode == HttpStatus.tooManyRequests) {
+          throw const AdviceAudioQuotaExceeded();
+        }
+        return readAdviceAudio(response);
       })().timeout(const Duration(seconds: 15));
     } finally {
       client.close(force: true);
