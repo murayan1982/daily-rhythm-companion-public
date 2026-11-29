@@ -25,6 +25,13 @@ typedef InviteAdviceConversationControls =
       String adviceRef,
       Widget? audioControls,
     );
+typedef InviteBetaControls =
+    Widget Function(
+      ProductionCharacter character,
+      String adviceRef,
+      bool voiceAvailable,
+      String token,
+    );
 
 class InviteAdviceClient {
   const InviteAdviceClient({
@@ -32,6 +39,7 @@ class InviteAdviceClient {
     this.transport,
     this.audioControls,
     this.conversationControls,
+    this.betaControls,
     this.sleepEndpoint,
   });
 
@@ -39,6 +47,7 @@ class InviteAdviceClient {
   final InviteAdviceTransport? transport;
   final InviteAdviceAudioControls? audioControls;
   final InviteAdviceConversationControls? conversationControls;
+  final InviteBetaControls? betaControls;
   final Uri? sleepEndpoint;
   static final _voiceRefPattern = RegExp(r'^[A-Za-z0-9_-]{32}$');
 
@@ -49,7 +58,8 @@ class InviteAdviceClient {
     int? totalSleepMinutes,
   }) async {
     final useSleep = sleepEndpoint != null && totalSleepMinutes != null;
-    final reply = await (transport ?? _post)(
+    final beta = betaControls;
+    final reply = await (transport ?? post)(
       useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
       {
         HttpHeaders.authorizationHeader: 'Bearer $token',
@@ -68,7 +78,7 @@ class InviteAdviceClient {
     final value = jsonDecode(reply.body);
     final voice = audioControls;
     final conversation = conversationControls;
-    final fields = conversation != null
+    final fields = conversation != null || beta != null
         ? 3
         : voice != null || useSleep
         ? 2
@@ -79,6 +89,20 @@ class InviteAdviceClient {
       final message = (value['message'] as String).trim();
       final ref = value['voice_ref'];
       final adviceRef = value['advice_ref'];
+      if (beta != null) {
+        final voiceAvailable = value['voice_available'];
+        if (message.isNotEmpty &&
+            message.runes.length <= 240 &&
+            adviceRef is String &&
+            _voiceRefPattern.hasMatch(adviceRef) &&
+            voiceAvailable is bool) {
+          return (
+            message: message,
+            resultControls: beta(character, adviceRef, voiceAvailable, token),
+          );
+        }
+        throw const FormatException('Invalid invite beta advice response');
+      }
       final validReference =
           fields == 1 ||
           (value.containsKey('voice_ref') &&
@@ -102,7 +126,7 @@ class InviteAdviceClient {
     throw const FormatException('Invalid invite advice response');
   }
 
-  static Future<InviteAdviceHttpResponse> _post(
+  static Future<InviteAdviceHttpResponse> post(
     Uri endpoint,
     Map<String, String> headers,
     String body,

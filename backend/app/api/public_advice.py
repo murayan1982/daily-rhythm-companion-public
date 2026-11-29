@@ -66,6 +66,17 @@ def generate_validated_advice(
     *,
     total_sleep_minutes: int | None = None,
 ) -> PublicAdviceResponse:
+    user_id = authenticate_advice_user(credentials, runtime)
+    assert runtime is not None
+    return generate_advice_for_user(
+        request, response, runtime, user_id, total_sleep_minutes=total_sleep_minutes
+    )
+
+
+def authenticate_advice_user(
+    credentials: HTTPAuthorizationCredentials | None,
+    runtime: PublicAdviceRuntime | None,
+) -> str:
     if runtime is None:
         raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)
 
@@ -77,7 +88,17 @@ def generate_validated_advice(
         raise HTTPException(
             401, "authentication_required", headers={**_NO_STORE, "WWW-Authenticate": "Bearer"}
         )
+    return user_id
 
+
+def generate_advice_for_user(
+    request: PublicAdviceRequest,
+    response: Response,
+    runtime: PublicAdviceRuntime,
+    user_id: str,
+    *,
+    total_sleep_minutes: int | None = None,
+) -> PublicAdviceResponse:
     generate_with_sleep = runtime.generate_with_sleep
     if total_sleep_minutes is not None and generate_with_sleep is None:
         raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)

@@ -32,7 +32,7 @@ DebugAdviceVoice adviceVoiceFor(Future<Uri> Function(String) requestAudio) {
 DebugAdviceVoice adviceVoiceWithFetch(
   Future<Uint8List> Function(String) fetch,
 ) {
-  const channel = MethodChannel('drc/debug_mina_audio');
+  const channel = MethodChannel('drc/advice_audio');
   return (
     fetch: fetch,
     play: (audio) => channel.invokeMethod<void>('play', audio),

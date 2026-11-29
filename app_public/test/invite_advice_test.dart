@@ -101,6 +101,122 @@ Future<void> _mountDebugVoice(
 }
 
 void main() {
+  testWidgets(
+    'HTTPS beta uses Bearer auth for advice, chat and optional audio',
+    (tester) async {
+      const adviceRef = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const sessionId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+      const voiceRef = 'cccccccccccccccccccccccccccccccc';
+      const audioChannel = MethodChannel('drc/advice_audio');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final requests = <String>[];
+      final sounds = <String>[];
+      final laterAudio = Completer<Uint8List>();
+      Completer<void>? activePlayback;
+      messenger.setMockMethodCallHandler(audioChannel, (call) async {
+        sounds.add(call.method);
+        if (call.method == 'play') {
+          activePlayback = Completer<void>();
+          await activePlayback!.future;
+        } else if (call.method == 'stop') {
+          activePlayback?.complete();
+          activePlayback = null;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(audioChannel, null));
+
+      void verify(Uri url, Map<String, String> headers) {
+        expect(url.scheme, 'https');
+        expect(url.host, 'invite.example.invalid');
+        expect(headers['authorization'], 'Bearer synthetic-invite');
+        requests.add(url.path);
+      }
+
+      await tester.pumpWidget(
+        buildInviteReleaseApp(
+          endpointUrl: _endpointUrl,
+          enableChatVoice: true,
+          transport: (url, headers, body) async {
+            verify(url, headers);
+            final fields = jsonDecode(body);
+            final Map<String, Object> result;
+            switch (url.path) {
+              case '/v1/conversation/advice':
+                expect(fields, {
+                  'mood': 'energetic',
+                  'character_id': 'gentle_mina',
+                });
+                result = {
+                  'message': '今日のアドバイス。',
+                  'advice_ref': adviceRef,
+                  'voice_available': true,
+                };
+              case '/v1/conversation/start':
+                expect(fields, {'advice_ref': adviceRef});
+                result = {'session_id': sessionId, 'turn_limit': 10};
+              case '/v1/conversation/turn':
+                expect(fields, {
+                  'session_id': sessionId,
+                  'turn': 1,
+                  'message': '猫が好き',
+                });
+                result = {'message': '猫の話を聞かせて。', 'voice_ref': voiceRef};
+              case '/v1/conversation/end':
+                expect(fields, {'session_id': sessionId});
+                result = {'closed': true};
+              default:
+                throw StateError('Unexpected route');
+            }
+            return (status: 200, body: jsonEncode(result));
+          },
+          audioTransport: (url, headers, body) async {
+            verify(url, headers);
+            if (url.path == '/v1/advice/voice') {
+              expect(jsonDecode(body), {'advice_ref': adviceRef});
+              return Uint8List.fromList([1]);
+            }
+            expect(url.path, '/v1/conversation/voice');
+            expect(jsonDecode(body), {
+              'session_id': sessionId,
+              'voice_ref': voiceRef,
+            });
+            return laterAudio.future;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _selectAndEnterToken(tester);
+      expect(requests, isEmpty);
+      expect(find.text('睡眠時間をアドバイスに使う'), findsNothing);
+      await _tap(tester, _generate);
+      expect(find.text('今日のアドバイス。'), findsOneWidget);
+      expect(sounds, isEmpty);
+      await _tap(tester, _play);
+      expect(sounds, ['play']);
+      await _tap(tester, _stop);
+      expect(sounds, ['play', 'stop']);
+      await _tap(tester, '会話を続ける');
+      expect(requests, ['/v1/conversation/advice', '/v1/advice/voice']);
+
+      final input = find.widgetWithText(TextField, 'メッセージ');
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '猫が好き');
+      await tester.pumpAndSettle();
+      await _tap(tester, '送信');
+      expect(find.text('ミナ：猫の話を聞かせて。'), findsOneWidget);
+      expect(requests.last, '/v1/conversation/turn');
+      await _tap(tester, _play);
+      expect(requests.last, '/v1/conversation/voice');
+      await _tap(tester, '会話を終了');
+      laterAudio.complete(Uint8List.fromList([2]));
+      await tester.pumpAndSettle();
+      expect(requests.last, '/v1/conversation/end');
+      expect(sounds.where((method) => method == 'play'), hasLength(1));
+    },
+  );
+
   for (final (status, actual, useSleep) in <(String?, int?, bool)>[
     ('ok', 367, true),
     (null, null, true),

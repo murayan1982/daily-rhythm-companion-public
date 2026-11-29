@@ -6,8 +6,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
 
-internal class DebugMinaAudio(messenger: BinaryMessenger, private val cacheDir: File) {
-    private val channel = MethodChannel(messenger, "drc/debug_mina_audio")
+internal class AdviceAudio(messenger: BinaryMessenger, private val cacheDir: File) {
+    private val channel = MethodChannel(messenger, "drc/advice_audio")
     private var player: MediaPlayer? = null
     private var pending: MethodChannel.Result? = null
 
@@ -37,7 +37,7 @@ internal class DebugMinaAudio(messenger: BinaryMessenger, private val cacheDir: 
         try {
             val media = MediaPlayer()
             player = media
-            val file = File.createTempFile("mina-", ".mp3", cacheDir)
+            val file = File.createTempFile("advice-", ".mp3", cacheDir)
             try {
                 file.writeBytes(audio)
                 file.inputStream().use { media.setDataSource(it.fd) }

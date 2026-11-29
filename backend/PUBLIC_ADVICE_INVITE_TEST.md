@@ -143,6 +143,19 @@ A301OP の招待開発ビルドで、睡眠時間の使用をオフにし、「�
 
 A301OP の招待開発ビルドを USB 転送で Windows の検証用 Backend に接続した。睡眠時間の使用をオンにし、ミナのアドバイスを1件生成した。元のアドバイスの読み上げは1件成功した。同じ会話セッションで3往復し、返信の読み上げは3件成功した。実機試験は会話が継続できたことを確認した3往復で終了した。
 
+## 本人限定 HTTPS ベータの会話と音声
+
+公開用の `app.public_main:app` は既定で既存のルートを使う。会話・音声の追加ルートは `DRC_PUBLIC_BETA_CHAT_VOICE_ENABLED=1` を指定した場合だけ登録する。ローカルの差し替え検証は `python -m pytest -q tests/test_public_chat_voice.py` で実行できる。
+
+- `POST /v1/conversation/advice` は `mood` と `character_id` を受け、アドバイス本文と参照を返す。既存の認証、UTC 日次回数枠と512マイクロドルの事前予約を使う。本人限定構成では利用者別日次枠を1件に設定する。
+- `POST /v1/conversation/start`、`/turn`、`/end` は同じ参加者の Bearer トークンを毎回検証する。アドバイス参照は発行から5分、会話は無操作30分で失効する。アドバイス1件につき1セッション、返信生成は最大10試行。会話の本文と参照は単一ワーカーのメモリに置く。再起動で失効する。
+- `POST /v1/advice/voice` は元のアドバイス1試行、`POST /v1/conversation/voice` は返信3試行まで。認証と所有者の照合後にだけ検証済みの本文を合成し、MP3 を直接返す。会話・音声とも上流失敗を含めて試行を計上する。これらの回数枠はアドバイスの費用予約台帳とは別で、会話・音声の実請求額は未検証。
+- 候補 APK は `main_invite_release.dart` を入口とし、`DRC_INVITE_CHAT_VOICE=true` と既存の固定 HTTPS URL を指定する。トークンは実行中のメモリで保持し、睡眠データは端末内に留める。会話・音声の動作は利用者の操作で開始する。
+
+A301OP で差し替え応答を HTTPS 検証する場合は、固定応答用の検証 DB と回数枠を使い、TLS 終端の背後で `scripts.public_advice_invite:create_chat_voice_test_app --factory` を起動する。`DRC_PUBLIC_BETA_PARTICIPANT_ID` に検証対象の参加者 ID、`DRC_PUBLIC_BETA_TEST_MP3` に検証環境で読める2 MiB 以下のテスト用 MP3 のパスを指定する。固定の返信本文と同じテスト音源を返すため、この試験では通信と再生を確認する。読み上げ内容と本文の一致は実プロバイダーの試験で確認する。
+
+実プロバイダーを使う構成では、通常の Gemini 招待設定に加えて `DRC_PUBLIC_BETA_PARTICIPANT_ID`、`DRC_PUBLIC_BETA_ELEVENLABS_API_KEY`、`DRC_PUBLIC_BETA_MINA_ELEVENLABS_VOICE_ID` と `requirements-public-chat-voice.txt` が必要。ソラ・レイの音声を使う場合は対応する `DRC_PUBLIC_BETA_SORA_ELEVENLABS_VOICE_ID`、`DRC_PUBLIC_BETA_REI_ELEVENLABS_VOICE_ID` を設定する。運営者停止は会話生成・音声合成にも適用する。外部公開と実プロバイダーの検証は後続工程で扱う。
+
 ## Windows の通常 FastAPI 起動で Gemini 招待制テストを有効にする
 
 マイクロドル専用のローカル PostgreSQL データベース（例 `drc_advice_gemini_test`）を作成する。合成モデルの台帳や上記のテスト単位の予算は別の DB に置く。以下は `backend` で実行する検証用 PowerShell の例。全ワーカーに同じ DSN と回数上限を設定する。本番の回数上限と月額予算は未決定。

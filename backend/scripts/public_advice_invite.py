@@ -3,6 +3,7 @@
 import argparse
 from datetime import UTC, timedelta
 import os
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -24,7 +25,15 @@ def _test_advice(*, model: str, prompt: str, max_input_tokens: int, max_output_t
 
 
 def create_local_app() -> FastAPI:
-    app = create_public_advice_app()
+    return _create_test_app(enable_chat_voice=False)
+
+
+def create_chat_voice_test_app() -> FastAPI:
+    return _create_test_app(enable_chat_voice=True)
+
+
+def _create_test_app(*, enable_chat_voice: bool) -> FastAPI:
+    app = create_public_advice_app(enable_chat_voice=enable_chat_voice)
     dsn = os.getenv(_DSN_ENV)
     try:
         per_user = int(os.getenv("DRC_PUBLIC_ADVICE_TEST_PER_USER", ""))
@@ -38,6 +47,25 @@ def create_local_app() -> FastAPI:
         app.state.public_advice_runtime = postgres_advice_runtime(
             dsn, per_user=per_user, total=total, model=LOCAL_TEST_MODEL, provider=_test_advice
         )
+        if enable_chat_voice:
+            from app.api.public_chat_voice import PublicChatVoiceRuntime
+            from app.services.debug_advice_conversation import DebugAdviceConversationStore
+
+            participant = os.getenv("DRC_PUBLIC_BETA_PARTICIPANT_ID", "").strip()
+            audio_path = os.getenv("DRC_PUBLIC_BETA_TEST_MP3", "").strip()
+            if participant and audio_path:
+                with Path(audio_path).open("rb") as fixture:
+                    audio = fixture.read(2 * 1024 * 1024 + 1)
+                if not 0 < len(audio) <= 2 * 1024 * 1024:
+                    raise ValueError("The test MP3 must be nonempty and at most 2 MiB.")
+                app.state.public_chat_voice_runtime = PublicChatVoiceRuntime(
+                    participants=frozenset({participant}),
+                    conversations=DebugAdviceConversationStore(ttl=1800, capacity=8, turn_limit=10),
+                    generate_reply=lambda prompt: "会話の練習を続けましょう。",
+                    synthesize=lambda character, message: audio,
+                    has_voice=lambda character: True,
+                    is_enabled=PostgresAdviceGenerationControl(dsn).is_enabled,
+                )
     return app
 
 

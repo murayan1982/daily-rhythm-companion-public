@@ -73,10 +73,14 @@ android {
         }
     }
 
-    // Flutter passes -t as the Gradle target property. Only this release target
-    // uses the invite manifest overlay; the default release command is unchanged.
+    sourceSets.getByName("debug").java.srcDir("src/inviteAudio/kotlin")
+
+    // Flutter passes -t as the Gradle target property.
     if (buildsInviteRelease) {
-        sourceSets.getByName("release").manifest.srcFile("src/inviteRelease/AndroidManifest.xml")
+        sourceSets.getByName("release").apply {
+            manifest.srcFile("src/inviteRelease/AndroidManifest.xml")
+            java.srcDirs("src/inviteRelease/kotlin", "src/inviteAudio/kotlin")
+        }
     }
 }
 
