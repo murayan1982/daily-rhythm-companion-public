@@ -1,0 +1,63 @@
+# DRC 4.2.0-beta.1 の HTTPS Backend をセットアップする
+
+[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.1)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。
+
+## 1. PostgreSQL を初期化する
+
+[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.1)（`c136b0e`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
+
+```bash
+python -m pip install -r requirements.txt -r requirements-public-chat-voice.txt
+python -m scripts.public_advice_invite init-db
+python -m scripts.public_advice_invite set-monthly-budget 512
+python -m scripts.public_advice_invite resume
+```
+
+`512` は UTC 当月の初回アドバイス1回分の予約額の例です。会話と読み上げには別の試行枠があり、各プロバイダーの料金が適用されます。
+
+## 2. Render で Web Service を起動する
+
+公開タグと同じコミットからデプロイします。DB と Web Service は同じリージョンに配置し、API キーと DSN は Web Service の環境変数に設定します。
+
+| 項目 | 設定 |
+| --- | --- |
+| Root Directory | `backend` |
+| Build Command | `python -m pip install -r requirements.txt -r requirements-public-chat-voice.txt && bash scripts/prepare_gemini_tokenizer.sh` |
+| Start Command | `python -m uvicorn app.public_main:app --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log` |
+| Health Check Path | `/health` |
+
+| 環境変数 | 設定 |
+| --- | --- |
+| `DRC_PUBLIC_ADVICE_GEMINI_ENABLED` | `1` |
+| `DRC_PUBLIC_ADVICE_GEMINI_POSTGRES_DSN` | 手順1で初期化した DB の Internal URL |
+| `DRC_PUBLIC_ADVICE_GEMINI_API_KEY` | Gemini の API キー |
+| `DRC_PUBLIC_ADVICE_GEMINI_DAILY_PER_USER` | `1`。会話・音声の起動条件です |
+| `DRC_PUBLIC_ADVICE_GEMINI_DAILY_TOTAL` | `1` |
+| `DRC_GEMINI_TOKENIZER_DIR` | `.gemini-tokenizer` |
+| `DRC_PUBLIC_BETA_CHAT_VOICE_ENABLED` | `1` |
+| `DRC_PUBLIC_BETA_PARTICIPANT_ID` | `drc-demo` |
+| `DRC_PUBLIC_BETA_ELEVENLABS_API_KEY` | ElevenLabs の API キー |
+| `DRC_PUBLIC_BETA_MINA_ELEVENLABS_VOICE_ID` | ミナの音色 ID |
+
+会話セッションは単一ワーカーのメモリに保持され、再起動で失効します。
+
+## 3. 招待を発行して APK を接続する
+
+デプロイが Live になったら、手順1と同じ DB を指定したシェルで、Backend の参加者 ID 宛てに招待を発行します。
+
+```bash
+python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
+```
+
+1. アプリの歯車から「HTTPS 接続設定」を開き、Backend の HTTPS URL をホストまで入力します。
+2. 「接続確認」を押します。この操作では `GET /health` の応答を確認します。
+3. 招待トークンを入力して「保存」を押します。招待認証は生成時に行われます。アプリを再起動した場合はトークンを再入力します。
+4. ミナを選び、アドバイス生成 → 初回の読み上げ → 会話 → 返信の読み上げを試します。
+
+生成に失敗した場合は、招待の期限、発行した DB、参加者 ID を照合します。HTTP 429 の場合は UTC 日次枠と当月の予約枠を確認します。HTTP 503 の場合は Backend の起動ログで Gemini・会話・音声の初期化結果を確認します。
+
+## 検証済みの範囲
+
+公開 APK（vc14）は A301OP で、生成、初回の読み上げ・途中停止・聞き直し、会話2往復、返信の読み上げまで確認済みです。この手順書だけを使った新規 Backend の構築からの通し検証は未実施です。
+
+[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/README.md#drc-420-beta1-の通信と端末内のデータ)
