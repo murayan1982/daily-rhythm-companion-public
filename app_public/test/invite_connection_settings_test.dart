@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:drc_production/components/production_daily_advice.dart';
 import 'package:drc_public_app/invite_advice.dart';
 import 'package:drc_public_app/invite_connection_settings.dart';
 import 'package:flutter/material.dart';
@@ -21,10 +24,18 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
 
       final endpoints = <Uri>[];
+      final pending = Completer<InviteAdviceHttpResponse>();
+      var requests = 0;
       Widget app() => InviteConnectionApp(
         createClient: (endpoint) {
           endpoints.add(endpoint);
-          return InviteAdviceClient(endpoint: endpoint);
+          return InviteAdviceClient(
+            endpoint: endpoint,
+            transport: (_, _, _) {
+              requests++;
+              return pending.future;
+            },
+          );
         },
       );
 
@@ -51,6 +62,15 @@ void main() {
       expect(endpoints.last, Uri.parse('https://first.example/v1/advice'));
       expect(token, findsNothing);
 
+      for (final label in ['☀️ 元気', 'ミナ', 'アドバイス生成']) {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      expect(requests, 1);
+      expect(find.text('AIアドバイスを生成しています。'), findsOneWidget);
+
       await tester.tap(settings);
       await tester.pumpAndSettle();
       await tester.enterText(url, 'https://second.example');
@@ -64,6 +84,10 @@ void main() {
         endpoints.every((endpoint) => endpoint.host == 'first.example'),
         isTrue,
       );
+      pending.complete((status: 401, body: ''));
+      await tester.pumpAndSettle();
+      expect(find.text(ProductionDailyAdvice.fallbackNotice), findsNothing);
+      expect(find.text('HTTPS 接続設定で、接続先が発行した招待トークンを確認してください。'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(app());

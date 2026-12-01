@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -59,20 +60,38 @@ class InviteAdviceClient {
   }) async {
     final useSleep = sleepEndpoint != null && totalSleepMinutes != null;
     final beta = betaControls;
-    final reply = await (transport ?? post)(
-      useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
-      {
-        HttpHeaders.authorizationHeader: 'Bearer $token',
-        HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
-      },
-      jsonEncode({
-        'mood': productionMoodOptionFor(mood).code,
-        'character_id': productionCharacterOptionFor(character).characterId,
-        if (useSleep) 'total_sleep_minutes': totalSleepMinutes,
-      }),
-    );
-    if (reply.status != 200) {
-      throw const HttpException('Invite advice request failed');
+    final InviteAdviceHttpResponse reply;
+    try {
+      reply = await (transport ?? post)(
+        useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
+        {
+          HttpHeaders.authorizationHeader: 'Bearer $token',
+          HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+        },
+        jsonEncode({
+          'mood': productionMoodOptionFor(mood).code,
+          'character_id': productionCharacterOptionFor(character).characterId,
+          if (useSleep) 'total_sleep_minutes': totalSleepMinutes,
+        }),
+      );
+    } on TimeoutException {
+      throw ProductionAdviceFailure.connection;
+    } on SocketException {
+      throw ProductionAdviceFailure.connection;
+    } on TlsException {
+      throw ProductionAdviceFailure.connection;
+    }
+    switch (reply.status) {
+      case HttpStatus.ok:
+        break;
+      case HttpStatus.unauthorized:
+        throw ProductionAdviceFailure.authentication;
+      case HttpStatus.tooManyRequests:
+        throw ProductionAdviceFailure.quota;
+      case HttpStatus.serviceUnavailable:
+        throw ProductionAdviceFailure.unavailable;
+      default:
+        throw const HttpException('Invite advice request failed');
     }
 
     final value = jsonDecode(reply.body);

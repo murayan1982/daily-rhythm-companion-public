@@ -20,6 +20,19 @@ const _fallback = ProductionDailyAdvice.fallbackNotice;
 const _play = '音声再生';
 const _stop = '停止';
 const _voiceRef = 'abcdabcdabcdabcdabcdabcdabcdabcd';
+const _connectionNotice = 'サーバーに接続できませんでした。HTTPS URL とネットワークを確認してください。';
+const _unavailableNotice = 'サーバーの生成機能を利用できません。接続先の運用者に確認してください。';
+const _failureNotices = <Object, String?>{
+  401: 'HTTPS 接続設定で、接続先が発行した招待トークンを確認してください。',
+  429: 'AI アドバイスの利用上限に達しました。日次枠と月次枠を確認してください。',
+  503: _unavailableNotice,
+  'offline': _connectionNotice,
+  'timeout': _connectionNotice,
+  'tls': _connectionNotice,
+  502: null,
+  307: null,
+  200: null,
+};
 
 Future<void> _tap(WidgetTester tester, String label) async {
   final target = find.text(label);
@@ -398,7 +411,8 @@ void main() {
     expect(calls, 1);
   });
 
-  for (final failure in [401, 429, 502, 503, 307, 200, 'offline', 'timeout']) {
+  for (final MapEntry(key: failure, value: expectedNotice)
+      in _failureNotices.entries) {
     testWidgets('$failure falls back and the same button retries', (
       tester,
     ) async {
@@ -408,9 +422,13 @@ void main() {
           return (status: 200, body: '{"message":"再試行の応答"}');
         }
         return switch (failure) {
-          'offline' => throw const SocketException('disconnected'),
-          'timeout' => throw TimeoutException('request timed out'),
-          final int status => (status: status, body: '{"message":""}'),
+          'offline' => throw const SocketException('private error details'),
+          'timeout' => throw TimeoutException('private error details'),
+          'tls' => throw const HandshakeException('private error details'),
+          final int status => (
+            status: status,
+            body: '{"detail":"private error details"}',
+          ),
           _ => throw StateError('Unexpected test case'),
         };
       });
@@ -419,10 +437,20 @@ void main() {
       expect(find.text(_fallback), findsOneWidget);
       expect(_localBody, findsOneWidget);
       expect(find.text(ProductionDailyAdvice.localRuleNotice), findsOneWidget);
+      for (final notice in _failureNotices.values.nonNulls.toSet()) {
+        expect(
+          find.text(notice),
+          notice == expectedNotice ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(find.textContaining('private error details'), findsNothing);
       expect(calls, 1);
       await _tap(tester, _generate);
       expect(find.text('再試行の応答'), findsOneWidget);
       expect(find.text(_fallback), findsNothing);
+      if (expectedNotice != null) {
+        expect(find.text(expectedNotice), findsNothing);
+      }
       expect(_localBody, findsNothing);
       expect(calls, 2);
     });
@@ -451,6 +479,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('古い応答'), findsNothing);
       expect(find.text(_fallback), findsNothing);
+      expect(find.text(_unavailableNotice), findsNothing);
       expect(find.text(ProductionDailyAdvice.localRuleNotice), findsNothing);
       expect(_localBody, findsNothing);
       expect(calls, 1);
