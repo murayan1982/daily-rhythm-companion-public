@@ -6,8 +6,40 @@
 
 [公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.2)（`e7a650d`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
 
-```bash
+Windows PowerShell では、リポジトリ直下から `Set-Location .\backend` で移動します。`No module named scripts.public_advice_invite` が出たら、`Get-Location` で作業場所が `backend` か確認してください。
+
+```powershell
 python -m pip install -r requirements.txt -r requirements-public-chat-voice.txt
+```
+
+初期化前に、CLI と同じ PowerShell で `DRC_PUBLIC_ADVICE_POSTGRES_DSN` を使って接続先を照合します。下の `expected_db` は検証用の例です。自分が初期化する DB 名に置き換えてください。
+
+```powershell
+@'
+import os
+import psycopg
+
+expected_db = "drc_beta2_setup_check"
+dsn = os.environ.get("DRC_PUBLIC_ADVICE_POSTGRES_DSN")
+if not dsn:
+    raise SystemExit("DRC_PUBLIC_ADVICE_POSTGRES_DSN is required.")
+
+try:
+    with psycopg.connect(dsn) as connection:
+        connection.read_only = True
+        (actual_db,) = connection.execute("SELECT current_database()").fetchone()
+except psycopg.Error:
+    raise SystemExit("Could not verify the database connection.") from None
+
+print(actual_db)
+if actual_db != expected_db:
+    raise SystemExit("Database name does not match.")
+'@ | python -
+```
+
+表示された DB 名が意図した名前と完全に一致した場合だけ、同じシェルで次のコマンドを順に実行します。途中で失敗した場合は、その時点で止めてください。
+
+```bash
 python -m scripts.public_advice_invite init-db
 python -m scripts.public_advice_invite set-monthly-budget 512
 python -m scripts.public_advice_invite resume
@@ -43,14 +75,14 @@ python -m scripts.public_advice_invite resume
 
 ## 3. 招待を発行して APK を接続する
 
-デプロイが Live になったら、手順1と同じ DB を指定したシェルで、Backend の参加者 ID 宛てに招待を発行します。
+デプロイが Live になったら、手順1と同じ DB を指定したシェルで、Backend の参加者 ID 宛てに招待を発行します。新しい PowerShell を使う場合は、リポジトリ直下から `Set-Location .\backend` で移動し、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` を再設定してください。招待を発行する前に、手順1と同じ `SELECT current_database()` で接続先が意図した DB 名と完全に一致することを確認します。
 
 ```bash
 python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 ```
 
-1. アプリの歯車から「HTTPS 接続設定」を開き、Backend の HTTPS URL をホストまで入力します。
-2. 「接続確認」を押します。この操作では `GET /health` の応答を確認します。
+1. Render が Web Service に表示する公開 HTTPS URL をコピーし、アプリの歯車から「HTTPS 接続設定」を開いて貼り付けます。URL に `/health` は付けません。
+2. 「接続確認」を押します。アプリが `GET /health` の応答を確認する操作で、招待トークンは不要です。
 3. 招待トークンを入力して「保存」を押します。招待認証は生成時に行われます。アプリを再起動した場合はトークンを再入力します。
 4. ミナを選び、アドバイス生成 → 初回の読み上げ → 会話 → 返信の読み上げを試します。
 
@@ -61,6 +93,6 @@ python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 - **beta.1（vc14）** は A301OP で、アドバイス生成、初回の読み上げ・途中停止・聞き直し、会話2往復、返信の読み上げまで通しで確認しました。
 - **beta.2（vc15）** は A301OP で、接続エラーと無効な招待（HTTP 401）に対応する案内、および端末内アドバイスへの切り替えを確認しました。HTTP 429・503 の案内は今回の実機確認の対象外です。
 
-この手順書だけを使った新規 Backend の構築からの通し検証は未実施です。
+2026-12-01 JST に、新規検証用 DB の初期化、Render の Web Service の起動、短期招待の発行、A301OP の beta.2 APK からの HTTPS 接続確認まで完了しました。この新規 Backend での招待認証、アドバイス生成、会話、読み上げは今回の検証範囲外です。
 
 [実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/README.md#drc-420-beta1-の通信と端末内のデータ)
