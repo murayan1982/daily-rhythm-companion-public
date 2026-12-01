@@ -20,6 +20,14 @@ Daily Rhythm Companion（DRC）は、今日の気分を選び、ミナ・ソラ�
 - [Android 公開ベータ（DRC_v4.1.0-beta）](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.1.0-beta)
 - [公開ベータのプライバシーポリシー](PRIVACY.md)
 
+## 開発者向けデモを試す（4.2.0-beta.1）
+
+[署名済み APK](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.1)をインストールすると、接続設定なしで端末内アドバイスを試せます。オンラインで生成・会話・読み上げを試すには、次の順で進めます。
+
+1. [同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.1)から、[Gemini の HTTPS 配置と PostgreSQL の初期化](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/backend/PUBLIC_ADVICE_INVITE_TEST.md#render-の公開-https-で-gemini-を検証する)を行います。
+2. [会話と音声の設定](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/backend/PUBLIC_ADVICE_INVITE_TEST.md#本人限定-https-ベータの会話と音声)を追加し、月次枠を設定した DB で Backend の参加者 ID と同じ ID 宛てに招待を発行します。
+3. 歯車から HTTPS URL と招待を保存し、ミナを選んでアドバイス生成、初回の音声再生、会話、返信の音声再生を確認します。画面の詳しい手順と送信データは[開発者向けデモの配布方針](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/README.md#開発者向けデモの配布方針)を参照してください。
+
 ## 開発中の機能
 
 | 対象 | できること | 検証状況 |
