@@ -1,10 +1,10 @@
-# DRC 4.2.0-beta.1 の HTTPS Backend をセットアップする
+# DRC 4.2.0-beta.2 の HTTPS Backend をセットアップする
 
-[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.1)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。
+[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.2)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。Backend の構築手順は beta.1 と beta.2 で共通です。
 
 ## 1. PostgreSQL を初期化する
 
-[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.1)（`c136b0e`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
+[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.2)（`e7a650d`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
 
 ```bash
 python -m pip install -r requirements.txt -r requirements-public-chat-voice.txt
@@ -58,6 +58,9 @@ python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 
 ## 検証済みの範囲
 
-公開 APK（vc14）は A301OP で、生成、初回の読み上げ・途中停止・聞き直し、会話2往復、返信の読み上げまで確認済みです。この手順書だけを使った新規 Backend の構築からの通し検証は未実施です。
+- **beta.1（vc14）** は A301OP で、アドバイス生成、初回の読み上げ・途中停止・聞き直し、会話2往復、返信の読み上げまで通しで確認しました。
+- **beta.2（vc15）** は A301OP で、接続エラーと無効な招待（HTTP 401）に対応する案内、および端末内アドバイスへの切り替えを確認しました。HTTP 429・503 の案内は今回の実機確認の対象外です。
 
-[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.1/README.md#drc-420-beta1-の通信と端末内のデータ)
+この手順書だけを使った新規 Backend の構築からの通し検証は未実施です。
+
+[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/README.md#drc-420-beta1-の通信と端末内のデータ)

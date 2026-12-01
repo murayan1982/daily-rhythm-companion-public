@@ -20,9 +20,9 @@ Daily Rhythm Companion（DRC）は、今日の気分を選び、ミナ・ソラ�
 - [Android 公開ベータ（DRC_v4.1.0-beta）](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.1.0-beta)
 - [公開ベータのプライバシーポリシー](PRIVACY.md)
 
-## 開発者向けデモを試す（4.2.0-beta.1）
+## 開発者向けデモを試す（4.2.0-beta.2）
 
-[署名済み APK](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.1)をインストールすると、接続設定なしで端末内アドバイスを試せます。
+[署名済み APK](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.2)をインストールすると、接続設定なしで端末内アドバイスを試せます。オンライン生成に失敗すると、端末内アドバイスとともに、招待・利用枠・サーバー・接続の問題に応じた案内が表示されます。
 
 HTTPS Backend の構築、招待の発行、アプリへの接続は[開発者向けセットアップ手順](docs/v42_developer_backend_setup.md)を参照してください。
 
