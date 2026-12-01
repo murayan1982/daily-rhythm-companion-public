@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _generate = 'アドバイス生成';
+const _expressionHeader = 'X-DRC-Advice-Expression';
 const _endpointUrl = 'https://invite.example.invalid/v1/advice';
 const _loading = 'AIアドバイスを生成しています。';
 const _fallback = ProductionDailyAdvice.fallbackNotice;
@@ -144,6 +145,10 @@ void main() {
         expect(url.scheme, 'https');
         expect(url.host, 'invite.example.invalid');
         expect(headers['authorization'], 'Bearer synthetic-invite');
+        expect(
+          headers[_expressionHeader],
+          url.path == '/v1/conversation/advice' ? '1' : isNull,
+        );
         requests.add(url.path);
       }
 
@@ -205,6 +210,7 @@ void main() {
       expect(find.text('睡眠時間をアドバイスに使う'), findsNothing);
       await _tap(tester, _generate);
       expect(find.text('今日のアドバイス。'), findsOneWidget);
+      expect(find.text('🙂'), findsOneWidget);
       expect(sounds, isEmpty);
       await _tap(tester, _play);
       expect(sounds, ['play']);
@@ -232,6 +238,87 @@ void main() {
       expect(sounds.where((method) => method == 'play'), hasLength(2));
     },
   );
+
+  for (final (name, tag, emoji) in [
+    ('ミナ', 'supportive', '😌'),
+    ('ソラ', 'happy', '😄'),
+    ('レイ', 'thinking', '🤔'),
+    ('ミナ', 'happy', '🙂'),
+    ('ミナ', 'unexpected', '🙂'),
+  ]) {
+    testWidgets('HTTPS beta expression $name / $tag', (tester) async {
+      await tester.pumpWidget(
+        buildInviteReleaseApp(
+          endpointUrl: _endpointUrl,
+          enableChatVoice: true,
+          transport: (_, headers, _) async {
+            expect(headers[_expressionHeader], '1');
+            return (
+              status: 200,
+              body: jsonEncode({
+                'message': '表情つきアドバイス。',
+                'advice_ref': _voiceRef,
+                'voice_available': true,
+                'expression_tag': tag,
+              }),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _selectAndEnterToken(tester);
+      if (name != 'ミナ') await _tap(tester, name);
+      await _tap(tester, _generate);
+      expect(find.text('表情つきアドバイス。'), findsOneWidget);
+      expect(find.text(emoji), findsOneWidget);
+      expect(find.text(_play), findsOneWidget);
+      expect(find.text('会話を続ける'), findsOneWidget);
+    });
+  }
+
+  testWidgets('stale HTTPS beta advice cannot restore an old expression', (
+    tester,
+  ) async {
+    final pending = Completer<InviteAdviceHttpResponse>();
+    var calls = 0;
+    await tester.pumpWidget(
+      buildInviteReleaseApp(
+        endpointUrl: _endpointUrl,
+        enableChatVoice: true,
+        transport: (_, _, _) {
+          if (++calls == 1) return pending.future;
+          return Future.value((
+            status: 200,
+            body: jsonEncode({
+              'message': 'ソラのアドバイス。',
+              'advice_ref': _voiceRef,
+              'voice_available': false,
+              'expression_tag': 'happy',
+            }),
+          ));
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _selectAndEnterToken(tester);
+    await _tap(tester, _generate);
+    await _tap(tester, 'ソラ');
+    await _tap(tester, _generate);
+    pending.complete((
+      status: 200,
+      body: jsonEncode({
+        'message': '古いアドバイス。',
+        'advice_ref': _voiceRef,
+        'voice_available': false,
+        'expression_tag': 'supportive',
+      }),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('ソラのアドバイス。'), findsOneWidget);
+    expect(find.text('😄'), findsOneWidget);
+    expect(find.text('古いアドバイス。'), findsNothing);
+    expect(find.text('😌'), findsNothing);
+  });
 
   for (final (status, actual, useSleep) in <(String?, int?, bool)>[
     ('ok', 367, true),
@@ -386,6 +473,7 @@ void main() {
       expect(endpoint.toString(), _endpointUrl);
       expect(headers['authorization'], 'Bearer synthetic-invite');
       expect(headers['content-type'], 'application/json; charset=utf-8');
+      expect(headers[_expressionHeader], isNull);
       expect(jsonDecode(body), {
         'mood': 'energetic',
         'character_id': 'gentle_mina',

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from secrets import token_urlsafe
 from typing import Annotated, Callable
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -13,7 +13,7 @@ from app.api.public_advice import (
     generate_advice_for_user,
     get_public_advice_runtime,
 )
-from app.models.advice import PublicAdviceRequest, PublicAdviceResponse
+from app.models.advice import PublicAdviceRequest, PublicAdviceResponse, PublicAdviceWithExpression
 from app.models.chat import ChatMessage
 from app.services.debug_advice_conversation import (
     ConversationQuotaExceeded,
@@ -98,13 +98,23 @@ BetaAccess = Annotated[Access, Depends(_authenticate)]
 
 
 @router.post("/conversation/advice")
-def create_advice(body: PublicAdviceRequest, response: Response, access: BetaAccess):
-    advice = generate_advice_for_user(body, response, access.advice, access.user_id)
+def create_advice(
+    body: PublicAdviceRequest,
+    response: Response,
+    access: BetaAccess,
+    expression: Annotated[str | None, Header(alias="X-DRC-Advice-Expression")] = None,
+):
+    advice = generate_advice_for_user(
+        body, response, access.advice, access.user_id, include_expression=expression == "1"
+    )
     has_voice = access.beta.has_voice(body.character_id)
     ref = access.beta.conversations.remember_advice(
         body.character_id, advice.message, owner=access.user_id, has_voice=has_voice
     )
-    return {"message": advice.message, "advice_ref": ref, "voice_available": has_voice}
+    result = {"message": advice.message, "advice_ref": ref, "voice_available": has_voice}
+    if isinstance(advice, PublicAdviceWithExpression) and advice.expression_tag is not None:
+        result["expression_tag"] = advice.expression_tag
+    return result
 
 
 @router.post("/conversation/start")

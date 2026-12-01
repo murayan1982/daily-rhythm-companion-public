@@ -9,6 +9,7 @@ import 'package:drc_production/production_app.dart';
 import 'package:flutter/material.dart';
 
 import 'bundled_character_portrait.dart';
+import 'debug_advice_playback.dart';
 import 'health_connect_sleep_card.dart';
 
 typedef InviteAdviceHttpResponse = ({int status, String body});
@@ -67,6 +68,7 @@ class InviteAdviceClient {
         {
           HttpHeaders.authorizationHeader: 'Bearer $token',
           HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+          if (beta != null) 'X-DRC-Advice-Expression': '1',
         },
         jsonEncode({
           'mood': productionMoodOptionFor(mood).code,
@@ -103,21 +105,31 @@ class InviteAdviceClient {
         ? 2
         : 1;
     if (value is Map<String, dynamic> &&
-        value.length == fields &&
+        value.length ==
+            fields +
+                (beta != null && value.containsKey('expression_tag') ? 1 : 0) &&
         value['message'] is String) {
       final message = (value['message'] as String).trim();
       final ref = value['voice_ref'];
       final adviceRef = value['advice_ref'];
       if (beta != null) {
         final voiceAvailable = value['voice_available'];
+        final expression = value['expression_tag'];
         if (message.isNotEmpty &&
             message.runes.length <= 240 &&
             adviceRef is String &&
             _voiceRefPattern.hasMatch(adviceRef) &&
-            voiceAvailable is bool) {
+            voiceAvailable is bool &&
+            (expression == null || expression is String)) {
           return (
             message: message,
-            resultControls: beta(character, adviceRef, voiceAvailable, token),
+            resultControls: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DebugAdviceExpression(character, expression as String?),
+                beta(character, adviceRef, voiceAvailable, token),
+              ],
+            ),
           );
         }
         throw const FormatException('Invalid invite beta advice response');

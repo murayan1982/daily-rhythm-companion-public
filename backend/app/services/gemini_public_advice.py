@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import re
 from typing import get_args
 
 import httpx
@@ -23,13 +24,31 @@ SYSTEM_INSTRUCTION = (
 _CHARACTERS = {preset.character_id: preset for preset in CharacterService().list_presets()}
 
 
-def advice_prompt(mood: AdviceMood, character_id: AdviceCharacterId) -> str:
+_EXPRESSION_BY_CHARACTER = {
+    "gentle_mina": "supportive",
+    "cheerful_sora": "happy",
+    "cool_rei": "thinking",
+}
+_EXPRESSION_LINE = re.compile(r"^[*_`]*(?:expression|expression_tag)[*_`]*\s*[:：](.*)$", re.IGNORECASE)
+
+
+def advice_prompt(
+    mood: AdviceMood, character_id: AdviceCharacterId, *, include_expression: bool = False
+) -> str:
     character = _CHARACTERS[character_id]
+    instruction = "Write just the advice."
+    if include_expression:
+        tag = _EXPRESSION_BY_CHARACTER[character_id]
+        instruction = (
+            "Write the advice in Japanese, at most 240 characters. "
+            f"On a separate last line, write Expression: {tag} if that expression fits the advice, "
+            "or Expression: idle for a neutral expression."
+        )
     return (
         f"Mood: {mood}. Character: {character_id} ({character.display_name}).\n"
         f"Tone: {character.personality_type}, {character.speaking_style}; "
         f"advice style: {character.advice_style}.\n"
-        "Write just the advice."
+        + instruction
     )
 
 
@@ -110,6 +129,21 @@ def gemini_advice_runtime(
         def generate(*, mood: AdviceMood, character_id: AdviceCharacterId) -> str:
             return generate_prompt(prompts[mood, character_id])
 
+        def generate_with_expression(
+            *, mood: AdviceMood, character_id: AdviceCharacterId
+        ) -> tuple[str, str | None]:
+            raw = generate_prompt(advice_prompt(mood, character_id, include_expression=True))
+            body = []
+            tags = []
+            for line in raw.splitlines():
+                metadata = _EXPRESSION_LINE.fullmatch(line.strip())
+                if metadata:
+                    tags.append(metadata[1].strip(" *_`\t"))
+                else:
+                    body.append(line)
+            supported = _EXPRESSION_BY_CHARACTER[character_id]
+            return "\n".join(body), supported if tags == [supported] else None
+
         def generate_with_sleep(
             *, mood: AdviceMood, character_id: AdviceCharacterId, total_sleep_minutes: int
         ) -> str:
@@ -126,4 +160,5 @@ def gemini_advice_runtime(
             ),
             generate=generate,
             generate_with_sleep=generate_with_sleep,
+            generate_with_expression=generate_with_expression,
         )

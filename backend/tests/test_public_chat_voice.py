@@ -1,4 +1,8 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import json
+
+import httpx
 
 from fastapi.testclient import TestClient
 import pytest
@@ -6,6 +10,7 @@ import pytest
 from app.api.public_chat_voice import PublicChatVoiceRuntime
 from app.public_main import create_public_advice_app
 from app.services.debug_advice_conversation import DebugAdviceConversationStore
+from app.services.gemini_public_advice import GEMINI_SDK_VERSION, gemini_advice_runtime
 from app.services.public_advice import InMemoryDailyAdviceQuota, PublicAdviceRuntime
 
 
@@ -116,6 +121,97 @@ def test_advice_chat_and_both_audio_quotas(beta):
     assert post(_REPLY_VOICE, {**session, "voice_ref": latest["voice_ref"]}).status_code == 404
     assert post(_START, anchor).status_code == 429
     assert len(replies) == 10 and len(audio) == 4
+
+
+@pytest.mark.parametrize(("header", "character", "metadata", "expected"), [
+    (None, "gentle_mina", "", None),
+    ("0", "gentle_mina", "", None),
+    ("1", "gentle_mina", "\nExpression: supportive", "supportive"),
+    ("1", "cheerful_sora", "\nExpression: happy", "happy"),
+    ("1", "cool_rei", "\nExpression: thinking", "thinking"),
+    ("1", "gentle_mina", "\n**Expression:** supportive", "supportive"),
+    ("1", "cool_rei", "\n`expression_tag：thinking`", "thinking"),
+    ("1", "gentle_mina", "\nExpression: supportive\nExpression: idle", None),
+    ("1", "gentle_mina", "\nExpression: idle", None),
+    ("1", "gentle_mina", "\nExpression: happy", None),
+    ("1", "gentle_mina", "\nExpression: something-new", None),
+    ("1", "gentle_mina", "", None),
+])
+def test_initial_advice_expression_is_opt_in_and_uses_one_reserved_call(
+    header, character, metadata, expected
+):
+    sdk = pytest.importorskip("google.genai")
+    if sdk.__version__ != GEMINI_SDK_VERSION:
+        pytest.skip(f"This transport test requires google-genai {GEMINI_SDK_VERSION}.")
+    requests, replies, audio = [], [], []
+    body = "今日のアドバイス。"
+
+    def upstream(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "candidates": [{
+                "content": {"role": "model", "parts": [{"text": body + metadata}]},
+                "finishReason": "STOP",
+            }],
+            "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 15},
+        })
+
+    def reply(prompt):
+        replies.append(prompt)
+        return "返信。"
+
+    def synthesize(character_id, message):
+        audio.append((character_id, message))
+        return b"ID3-test"
+
+    app = create_public_advice_app(enable_chat_voice=True)
+    app.state.public_chat_voice_runtime = PublicChatVoiceRuntime(
+        frozenset({"owner"}),
+        DebugAdviceConversationStore(ttl=1800, capacity=8, turn_limit=10),
+        reply, synthesize, lambda _: True, lambda: True,
+    )
+    with gemini_advice_runtime(
+        "unused", per_user=1, total=1, api_key="mock-only",
+        count_input_tokens=lambda *_: 100, transport=httpx.MockTransport(upstream),
+    ) as runtime, TestClient(app) as client:
+        app.state.public_advice_runtime = replace(
+            runtime, authenticate=lambda token: "owner" if token == "admitted" else None,
+            quota=InMemoryDailyAdviceQuota(per_user=1, total=1),
+        )
+        payload = {**_INPUT, "character_id": character}
+        headers = {"X-DRC-Advice-Expression": header} if header is not None else {}
+        assert client.post(_ADVICE, json=payload, headers=headers).status_code == 401
+        assert not requests
+
+        client.headers["Authorization"] = "Bearer admitted"
+        result = client.post(_ADVICE, json=payload, headers=headers)
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "no-store"
+        advice = result.json()
+        anchor = {"advice_ref": advice["advice_ref"]}
+        expected_response = {"message": body, **anchor, "voice_available": True}
+        if expected:
+            expected_response["expression_tag"] = expected
+        assert advice == expected_response
+        assert len(requests) == 1
+        request = requests[0]
+        prompt = request["contents"][0]["parts"][0]["text"]
+        assert ("Expression:" in prompt) == (header == "1")
+        if expected:
+            assert f"Expression: {expected}" in prompt
+        assert request["generationConfig"]["maxOutputTokens"] == 256
+
+        reached_limit = client.post(_ADVICE, json=payload, headers=headers)
+        assert reached_limit.status_code == 429
+        assert len(requests) == 1
+        assert client.post(_VOICE, json=anchor).status_code == 200
+        assert audio == [(character, body)]
+        session = client.post(_START, json=anchor).json()["session_id"]
+        assert client.post(_TURN, json={
+            "session_id": session, "turn": 1, "message": "こんにちは"
+        }).status_code == 200
+        assert body in replies[0]
+        assert all(line not in replies[0] for line in metadata.strip().splitlines())
 
 
 def test_all_references_require_a_current_invite_with_matching_owner(beta):
