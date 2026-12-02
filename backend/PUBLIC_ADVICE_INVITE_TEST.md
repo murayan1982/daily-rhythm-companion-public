@@ -206,6 +206,14 @@ A301OP で差し替え応答を HTTPS 検証する場合は、固定応答用の
 - `apksigner` の v2 署名検証に合格し、署名証明書は beta.1 と一致した。
 - ビルド前の `flutter analyze` は指摘なし、`flutter test` は96件合格。
 
+### DRC 4.2.0-beta.3 の表情連動確認（2026-12-02 JST）
+
+- A301OP で署名済みの DRC 4.2.0-beta.3（`versionCode=16`）を使用した。
+- 11:38 JST 頃、Gemini を使う検証用 Backend でミナのアドバイス生成に成功し、通常表情 🙂 が表示された。この回の応答に表情タグが含まれていたかは未確認。
+- 12:18 JST 頃、固定応答でミナ・ふつう（`supportive`）では寄り添い 😌、ミナ・元気（タグなし）では通常 🙂 の表示を確認した。
+- 会話と音声はボタンの表示まで確認した。会話と再生の動作は未試験。
+- 実機確認に使った APK は `DRC_v4.2.0-beta.3_vc16_signed_device_review.apk`。SHA-256 は `BBE0925FDCF1715CDBA463E9D331D44F94009CB6BED8466E88C31214DE3EB5E8`。
+
 ## Windows の通常 FastAPI 起動で Gemini 招待制テストを有効にする
 
 マイクロドル専用のローカル PostgreSQL データベース（例 `drc_advice_gemini_test`）を作成する。合成モデルの台帳や上記のテスト単位の予算は別の DB に置く。以下は `backend` で実行する検証用 PowerShell の例。全ワーカーに同じ DSN と回数上限を設定する。本番の回数上限と月額予算は未決定。
