@@ -2,8 +2,8 @@ name: drc_public_app
 description: "Android-only public application shell for Daily Rhythm Companion."
 publish_to: 'none'
 
-# Approved GP-4 release version and first public Android build number.
-version: 4.1.0+6
+# Android invite beta candidate version and build number.
+version: 4.2.0-beta.3+16
 
 environment:
   sdk: ^3.11.5

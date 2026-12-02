@@ -12,12 +12,14 @@ class ProductionApp extends StatelessWidget {
     this.characterPortrait,
     this.adviceExtension,
     this.onlineAdvice,
+    this.connectionSettings,
   });
 
   final Widget? journeyHeader;
   final CharacterPortraitBuilder? characterPortrait;
   final JourneyAdviceBuilder? adviceExtension;
   final ProductionOnlineAdvice? onlineAdvice;
+  final WidgetBuilder? connectionSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,7 @@ class ProductionApp extends StatelessWidget {
         characterPortrait: characterPortrait,
         adviceExtension: adviceExtension,
         onlineAdvice: onlineAdvice,
+        connectionSettings: connectionSettings,
       ),
     );
   }

@@ -6,11 +6,11 @@ import java.io.IOException
 
 class SleepDebugActivity : MainActivity() {
     override val allowsSleepAdvice = true
-    private var minaAudio: DebugMinaAudio? = null
+    private var adviceAudio: AdviceAudio? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        minaAudio = DebugMinaAudio(flutterEngine.dartExecutor.binaryMessenger, cacheDir)
+        adviceAudio = AdviceAudio(flutterEngine.dartExecutor.binaryMessenger, cacheDir)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "drc/debug_character_images")
             .setMethodCallHandler { call, result ->
                 if (call.method == "load") {
@@ -30,9 +30,9 @@ class SleepDebugActivity : MainActivity() {
             }
         }.toMap()
 
-    override fun onDestroy() {
-        minaAudio?.close()
-        minaAudio = null
-        super.onDestroy()
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        adviceAudio?.close()
+        adviceAudio = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

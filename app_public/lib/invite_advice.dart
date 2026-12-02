@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:drc_production/production_app.dart';
 import 'package:flutter/material.dart';
 
 import 'bundled_character_portrait.dart';
+import 'debug_advice_playback.dart';
 import 'health_connect_sleep_card.dart';
 
 typedef InviteAdviceHttpResponse = ({int status, String body});
@@ -25,6 +27,13 @@ typedef InviteAdviceConversationControls =
       String adviceRef,
       Widget? audioControls,
     );
+typedef InviteBetaControls =
+    Widget Function(
+      ProductionCharacter character,
+      String adviceRef,
+      bool voiceAvailable,
+      String token,
+    );
 
 class InviteAdviceClient {
   const InviteAdviceClient({
@@ -32,6 +41,7 @@ class InviteAdviceClient {
     this.transport,
     this.audioControls,
     this.conversationControls,
+    this.betaControls,
     this.sleepEndpoint,
   });
 
@@ -39,6 +49,7 @@ class InviteAdviceClient {
   final InviteAdviceTransport? transport;
   final InviteAdviceAudioControls? audioControls;
   final InviteAdviceConversationControls? conversationControls;
+  final InviteBetaControls? betaControls;
   final Uri? sleepEndpoint;
   static final _voiceRefPattern = RegExp(r'^[A-Za-z0-9_-]{32}$');
 
@@ -49,36 +60,80 @@ class InviteAdviceClient {
     int? totalSleepMinutes,
   }) async {
     final useSleep = sleepEndpoint != null && totalSleepMinutes != null;
-    final reply = await (transport ?? _post)(
-      useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
-      {
-        HttpHeaders.authorizationHeader: 'Bearer $token',
-        HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
-      },
-      jsonEncode({
-        'mood': productionMoodOptionFor(mood).code,
-        'character_id': productionCharacterOptionFor(character).characterId,
-        if (useSleep) 'total_sleep_minutes': totalSleepMinutes,
-      }),
-    );
-    if (reply.status != 200) {
-      throw const HttpException('Invite advice request failed');
+    final beta = betaControls;
+    final InviteAdviceHttpResponse reply;
+    try {
+      reply = await (transport ?? post)(
+        useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
+        {
+          HttpHeaders.authorizationHeader: 'Bearer $token',
+          HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+          if (beta != null) 'X-DRC-Advice-Expression': '1',
+        },
+        jsonEncode({
+          'mood': productionMoodOptionFor(mood).code,
+          'character_id': productionCharacterOptionFor(character).characterId,
+          if (useSleep) 'total_sleep_minutes': totalSleepMinutes,
+        }),
+      );
+    } on TimeoutException {
+      throw ProductionAdviceFailure.connection;
+    } on SocketException {
+      throw ProductionAdviceFailure.connection;
+    } on TlsException {
+      throw ProductionAdviceFailure.connection;
+    }
+    switch (reply.status) {
+      case HttpStatus.ok:
+        break;
+      case HttpStatus.unauthorized:
+        throw ProductionAdviceFailure.authentication;
+      case HttpStatus.tooManyRequests:
+        throw ProductionAdviceFailure.quota;
+      case HttpStatus.serviceUnavailable:
+        throw ProductionAdviceFailure.unavailable;
+      default:
+        throw const HttpException('Invite advice request failed');
     }
 
     final value = jsonDecode(reply.body);
     final voice = audioControls;
     final conversation = conversationControls;
-    final fields = conversation != null
+    final fields = conversation != null || beta != null
         ? 3
         : voice != null || useSleep
         ? 2
         : 1;
     if (value is Map<String, dynamic> &&
-        value.length == fields &&
+        value.length ==
+            fields +
+                (beta != null && value.containsKey('expression_tag') ? 1 : 0) &&
         value['message'] is String) {
       final message = (value['message'] as String).trim();
       final ref = value['voice_ref'];
       final adviceRef = value['advice_ref'];
+      if (beta != null) {
+        final voiceAvailable = value['voice_available'];
+        final expression = value['expression_tag'];
+        if (message.isNotEmpty &&
+            message.runes.length <= 240 &&
+            adviceRef is String &&
+            _voiceRefPattern.hasMatch(adviceRef) &&
+            voiceAvailable is bool &&
+            (expression == null || expression is String)) {
+          return (
+            message: message,
+            resultControls: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DebugAdviceExpression(character, expression as String?),
+                beta(character, adviceRef, voiceAvailable, token),
+              ],
+            ),
+          );
+        }
+        throw const FormatException('Invalid invite beta advice response');
+      }
       final validReference =
           fields == 1 ||
           (value.containsKey('voice_ref') &&
@@ -102,7 +157,7 @@ class InviteAdviceClient {
     throw const FormatException('Invalid invite advice response');
   }
 
-  static Future<InviteAdviceHttpResponse> _post(
+  static Future<InviteAdviceHttpResponse> post(
     Uri endpoint,
     Map<String, String> headers,
     String body,

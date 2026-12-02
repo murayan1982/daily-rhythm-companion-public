@@ -1,0 +1,2 @@
+-r requirements-public-advice-gemini.txt
+elevenlabs==2.41.0
