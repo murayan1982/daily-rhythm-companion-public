@@ -59,12 +59,18 @@ class InviteAdviceClient {
     required String token,
     int? totalSleepMinutes,
   }) async {
-    final useSleep = sleepEndpoint != null && totalSleepMinutes != null;
     final beta = betaControls;
+    final useSleep =
+        totalSleepMinutes != null &&
+        totalSleepMinutes >= 1 &&
+        totalSleepMinutes <= 1440 &&
+        (sleepEndpoint != null || beta != null);
     final InviteAdviceHttpResponse reply;
     try {
       reply = await (transport ?? post)(
-        useSleep && conversationControls == null ? sleepEndpoint! : endpoint,
+        useSleep && beta == null && conversationControls == null
+            ? sleepEndpoint!
+            : endpoint,
         {
           HttpHeaders.authorizationHeader: 'Bearer $token',
           HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',

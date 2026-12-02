@@ -52,6 +52,10 @@ def advice_prompt(
     )
 
 
+def _with_sleep(prompt: str, minutes: int) -> str:
+    return f"Actual sleep last night: {minutes} minutes.\n{prompt}"
+
+
 @contextmanager
 def gemini_text_generator(
     *, api_key: str, count_input_tokens: Callable[[str, str], int],
@@ -130,9 +134,13 @@ def gemini_advice_runtime(
             return generate_prompt(prompts[mood, character_id])
 
         def generate_with_expression(
-            *, mood: AdviceMood, character_id: AdviceCharacterId
+            *, mood: AdviceMood, character_id: AdviceCharacterId,
+            total_sleep_minutes: int | None = None,
         ) -> tuple[str, str | None]:
-            raw = generate_prompt(advice_prompt(mood, character_id, include_expression=True))
+            prompt = advice_prompt(mood, character_id, include_expression=True)
+            if total_sleep_minutes is not None:
+                prompt = _with_sleep(prompt, total_sleep_minutes)
+            raw = generate_prompt(prompt)
             body = []
             tags = []
             for line in raw.splitlines():
@@ -147,11 +155,7 @@ def gemini_advice_runtime(
         def generate_with_sleep(
             *, mood: AdviceMood, character_id: AdviceCharacterId, total_sleep_minutes: int
         ) -> str:
-            prompt = (
-                f"Actual sleep last night: {total_sleep_minutes} minutes.\n"
-                + prompts[mood, character_id]
-            )
-            return generate_prompt(prompt)
+            return generate_prompt(_with_sleep(prompts[mood, character_id], total_sleep_minutes))
 
         yield PublicAdviceRuntime(
             authenticate=PostgresAdviceInvites(dsn).authenticate,
@@ -161,4 +165,5 @@ def gemini_advice_runtime(
             generate=generate,
             generate_with_sleep=generate_with_sleep,
             generate_with_expression=generate_with_expression,
+            generate_with_sleep_and_expression=generate_with_expression,
         )
