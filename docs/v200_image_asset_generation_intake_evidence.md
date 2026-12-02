@@ -179,6 +179,20 @@ api_keys_or_tokens: omitted
 This configured intake record is limited to asset creation and repository-safe intake. Flutter asset registration and Web display evidence remain separate follow-up work.
 
 
+### DRC 4.2.0-beta.1（vc14）のキャラクター画像の配布
+
+開発者確認（2026-12-01 JST）。以下の3点は、開発者が ChatGPT の画像生成を使って DRC のデモ用に作成したオリジナル素材。旧アプリへの追加コミットは `c02fef8` で、`901741a` で同じ内容の PNG を `app_public/assets/characters/` に追加した。
+
+- `gentle_mina_demo.png`
+- `cheerful_sora_demo.png`
+- `cool_rei_demo.png`
+
+OpenAI の利用規約では、適用法で認められる範囲で、OpenAI と利用者の間では生成物は利用者に帰属する。 [OpenAI 利用規約の参照先](https://platform.openai.com/terms-of-use) · [ChatGPT に適用される利用規約の本文](https://openai.com/policies/terms-of-use/#content)
+
+OpenAI の公式画像生成ガイドでは、生成画像の利用時に OpenAI へのクレジットを表記するかどうかは任意とされている。 [OpenAI Academy の画像生成ガイド](https://openai.com/academy/image-generation/#additional-considerations)
+
+第三者の権利を侵害していないことを前提に、開発者は3点を DRC 4.2.0-beta.1（`versionCode=14`）の APK に同梱し、その APK を GitHub Releases で配布する。
+
 ## Local folder setup
 
 Run these commands from the repository root before saving reviewed image files:

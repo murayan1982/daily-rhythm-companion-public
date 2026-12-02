@@ -26,6 +26,10 @@ class PublicAdviceResponse(BaseModel):
     message: AdviceMessage
 
 
+class PublicAdviceWithExpression(PublicAdviceResponse):
+    expression_tag: Literal["supportive", "happy", "thinking"] | None = None
+
+
 class PublicAdviceProblem(BaseModel):
     detail: Literal[
         "invalid_request",

@@ -32,7 +32,7 @@ DebugAdviceVoice adviceVoiceFor(Future<Uri> Function(String) requestAudio) {
 DebugAdviceVoice adviceVoiceWithFetch(
   Future<Uint8List> Function(String) fetch,
 ) {
-  const channel = MethodChannel('drc/debug_mina_audio');
+  const channel = MethodChannel('drc/advice_audio');
   return (
     fetch: fetch,
     play: (audio) => channel.invokeMethod<void>('play', audio),
@@ -61,6 +61,10 @@ Future<Uint8List> readAdviceAudio(HttpClientResponse response) async {
   }
   if (bytes.isEmpty) throw const FormatException('Empty audio');
   return bytes.takeBytes();
+}
+
+class AdviceAudioQuotaExceeded implements Exception {
+  const AdviceAudioQuotaExceeded();
 }
 
 class DebugAdvicePlayback extends ChangeNotifier {
@@ -106,6 +110,8 @@ class DebugAdvicePlayback extends ChangeNotifier {
       _status = null;
       notifyListeners();
       await voice.play(audio);
+    } on AdviceAudioQuotaExceeded {
+      failure = 'この音声の取得上限に達しました。';
     } catch (_) {
       failure = '音声を再生できませんでした。再試行できます。';
     }

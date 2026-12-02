@@ -116,6 +116,13 @@ class PostgresAdviceGenerationControl:
     def __init__(self, dsn: str):
         self._dsn = dsn
 
+    def is_enabled(self) -> bool:
+        with _connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT enabled FROM drc_advice_generation_control WHERE singleton"
+            ).fetchone()
+            return row is not None and row[0]
+
     def has_monthly_budget(self) -> bool:
         with _connection(self._dsn) as connection:
             row = connection.execute(

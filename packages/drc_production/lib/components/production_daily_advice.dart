@@ -13,6 +13,13 @@ typedef ProductionAdviceGenerator =
       ProductionCharacter character,
     );
 
+enum ProductionAdviceFailure implements Exception {
+  authentication,
+  quota,
+  unavailable,
+  connection,
+}
+
 typedef ProductionOnlineAdvice = ({
   Widget settings,
   ProductionAdviceGenerator? generate,
@@ -46,7 +53,13 @@ class ProductionDailyAdvice extends StatefulWidget {
 class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
   int _requestId = 0;
   bool _generating = false;
-  ({String message, Widget? resultControls, bool isLocal, bool onlineFailed})?
+  ({
+    String message,
+    Widget? resultControls,
+    bool isLocal,
+    bool onlineFailed,
+    ProductionAdviceFailure? failure,
+  })?
   _result;
 
   @override
@@ -68,6 +81,7 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
 
     final online = widget.onlineAdvice?.generate;
     ProductionGeneratedAdvice? onlineResult;
+    ProductionAdviceFailure? failure;
     if (online != null) {
       FocusScope.of(context).unfocus();
       final requestId = ++_requestId;
@@ -77,6 +91,8 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
       });
       try {
         onlineResult = await online(mood, character);
+      } on ProductionAdviceFailure catch (error) {
+        failure = error;
       } on Exception {
         // A current request can fall back to the same selection below.
       }
@@ -93,6 +109,7 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
         resultControls: onlineResult?.resultControls,
         isLocal: onlineResult == null,
         onlineFailed: online != null && onlineResult == null,
+        failure: failure,
       );
     });
   }
@@ -101,6 +118,16 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final result = _result;
+    final failureNotice = switch (result?.failure) {
+      ProductionAdviceFailure.authentication =>
+        'HTTPS 接続設定で、接続先が発行した招待トークンを確認してください。',
+      ProductionAdviceFailure.quota => 'AI アドバイスの利用上限に達しました。日次枠と月次枠を確認してください。',
+      ProductionAdviceFailure.unavailable =>
+        'サーバーの生成機能を利用できません。接続先の運用者に確認してください。',
+      ProductionAdviceFailure.connection =>
+        'サーバーに接続できませんでした。HTTPS URL とネットワークを確認してください。',
+      null => null,
+    };
     final guidance = switch ((widget.selectedMood, widget.selectedCharacter)) {
       (null, null) => '気分とキャラクターを選んでください。',
       (null, _) => '気分を選んでください。',
@@ -157,6 +184,8 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
               if (result.resultControls case final controls?) controls,
               if (result.onlineFailed)
                 Text(ProductionDailyAdvice.fallbackNotice),
+              if (failureNotice != null)
+                Semantics(liveRegion: true, child: Text(failureNotice)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 12,

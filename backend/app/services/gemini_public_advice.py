@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import re
 from typing import get_args
 
 import httpx
@@ -23,40 +24,47 @@ SYSTEM_INSTRUCTION = (
 _CHARACTERS = {preset.character_id: preset for preset in CharacterService().list_presets()}
 
 
-def advice_prompt(mood: AdviceMood, character_id: AdviceCharacterId) -> str:
+_EXPRESSION_BY_CHARACTER = {
+    "gentle_mina": "supportive",
+    "cheerful_sora": "happy",
+    "cool_rei": "thinking",
+}
+_EXPRESSION_LINE = re.compile(r"^[*_`]*(?:expression|expression_tag)[*_`]*\s*[:：](.*)$", re.IGNORECASE)
+
+
+def advice_prompt(
+    mood: AdviceMood, character_id: AdviceCharacterId, *, include_expression: bool = False
+) -> str:
     character = _CHARACTERS[character_id]
+    instruction = "Write just the advice."
+    if include_expression:
+        tag = _EXPRESSION_BY_CHARACTER[character_id]
+        instruction = (
+            "Write the advice in Japanese, at most 240 characters. "
+            f"On a separate last line, write Expression: {tag} if that expression fits the advice, "
+            "or Expression: idle for a neutral expression."
+        )
     return (
         f"Mood: {mood}. Character: {character_id} ({character.display_name}).\n"
         f"Tone: {character.personality_type}, {character.speaking_style}; "
         f"advice style: {character.advice_style}.\n"
-        "Write just the advice."
+        + instruction
     )
 
 
 @contextmanager
-def gemini_advice_runtime(
-    dsn: str, *, per_user: int, total: int, api_key: str,
-    count_input_tokens: Callable[[str, str], int],
+def gemini_text_generator(
+    *, api_key: str, count_input_tokens: Callable[[str, str], int],
+    system: str, max_input_tokens: int = MAX_INPUT_TOKENS,
     transport: httpx.BaseTransport | None = None,
-) -> Iterator[PublicAdviceRuntime]:
-    """Candidate runtime for a dedicated microdollar ledger and verified offline input counter."""
+) -> Iterator[Callable[[str], str]]:
     from google import genai
     from google.genai import types
 
     if genai.__version__ != GEMINI_SDK_VERSION or not api_key.strip():
         raise ValueError("Gemini advice requires the verified SDK version and explicit credentials.")
-    prompts = {
-        (mood, character): advice_prompt(mood, character)
-        for mood in get_args(AdviceMood)
-        for character in get_args(AdviceCharacterId)
-    }
-    for prompt in prompts.values():
-        size = count_input_tokens(SYSTEM_INSTRUCTION, prompt)
-        if type(size) is not int or not 0 < size <= MAX_INPUT_TOKENS:
-            raise ValueError("Gemini advice input token count is outside the reviewed limit.")
-
     config = types.GenerateContentConfig(
-        system_instruction=types.Content(parts=[types.Part(text=SYSTEM_INSTRUCTION)]),
+        system_instruction=types.Content(parts=[types.Part(text=system)]),
         candidate_count=1,
         max_output_tokens=MAX_OUTPUT_TOKENS,
         thinking_config=types.ThinkingConfig(thinking_level="MINIMAL", include_thoughts=False),
@@ -73,6 +81,9 @@ def gemini_advice_runtime(
         )
         with genai.Client(vertexai=False, api_key=api_key, http_options=options) as client:
             def generate_prompt(prompt: str) -> str:
+                size = count_input_tokens(system, prompt)
+                if type(size) is not int or not 0 < size <= max_input_tokens:
+                    raise ValueError("Gemini input token count is outside the reviewed limit.")
                 reply = client.models.generate_content(
                     model=GEMINI_MODEL, contents=prompt, config=config
                 )
@@ -81,7 +92,7 @@ def gemini_advice_runtime(
                     usage is None
                     or usage.prompt_token_count is None
                     or usage.candidates_token_count is None
-                    or not 0 < usage.prompt_token_count <= MAX_INPUT_TOKENS
+                    or not 0 < usage.prompt_token_count <= max_input_tokens
                     or not 0 < usage.candidates_token_count + (usage.thoughts_token_count or 0)
                     <= MAX_OUTPUT_TOKENS
                     or usage.tool_use_prompt_token_count
@@ -91,26 +102,63 @@ def gemini_advice_runtime(
                     raise ValueError("Gemini advice did not satisfy the reviewed response limits.")
                 return reply.text or ""
 
-            def generate(*, mood: AdviceMood, character_id: AdviceCharacterId) -> str:
-                return generate_prompt(prompts[mood, character_id])
+            yield generate_prompt
 
-            def generate_with_sleep(
-                *, mood: AdviceMood, character_id: AdviceCharacterId, total_sleep_minutes: int
-            ) -> str:
-                prompt = (
-                    f"Actual sleep last night: {total_sleep_minutes} minutes.\n"
-                    + prompts[mood, character_id]
-                )
-                size = count_input_tokens(SYSTEM_INSTRUCTION, prompt)
-                if type(size) is not int or not 0 < size <= MAX_INPUT_TOKENS:
-                    raise ValueError("Gemini advice input token count is outside the reviewed limit.")
-                return generate_prompt(prompt)
 
-            yield PublicAdviceRuntime(
-                authenticate=PostgresAdviceInvites(dsn).authenticate,
-                quota=PostgresDailyAdviceQuota(
-                    dsn, per_user=per_user, total=total, maximum_cost=MAXIMUM_COST_MICRODOLLARS
-                ),
-                generate=generate,
-                generate_with_sleep=generate_with_sleep,
+@contextmanager
+def gemini_advice_runtime(
+    dsn: str, *, per_user: int, total: int, api_key: str,
+    count_input_tokens: Callable[[str, str], int],
+    transport: httpx.BaseTransport | None = None,
+) -> Iterator[PublicAdviceRuntime]:
+    """Candidate runtime for a dedicated microdollar ledger and verified offline input counter."""
+    prompts = {
+        (mood, character): advice_prompt(mood, character)
+        for mood in get_args(AdviceMood)
+        for character in get_args(AdviceCharacterId)
+    }
+    for prompt in prompts.values():
+        size = count_input_tokens(SYSTEM_INSTRUCTION, prompt)
+        if type(size) is not int or not 0 < size <= MAX_INPUT_TOKENS:
+            raise ValueError("Gemini advice input token count is outside the reviewed limit.")
+
+    with gemini_text_generator(
+        api_key=api_key, count_input_tokens=count_input_tokens,
+        system=SYSTEM_INSTRUCTION, transport=transport,
+    ) as generate_prompt:
+        def generate(*, mood: AdviceMood, character_id: AdviceCharacterId) -> str:
+            return generate_prompt(prompts[mood, character_id])
+
+        def generate_with_expression(
+            *, mood: AdviceMood, character_id: AdviceCharacterId
+        ) -> tuple[str, str | None]:
+            raw = generate_prompt(advice_prompt(mood, character_id, include_expression=True))
+            body = []
+            tags = []
+            for line in raw.splitlines():
+                metadata = _EXPRESSION_LINE.fullmatch(line.strip())
+                if metadata:
+                    tags.append(metadata[1].strip(" *_`\t"))
+                else:
+                    body.append(line)
+            supported = _EXPRESSION_BY_CHARACTER[character_id]
+            return "\n".join(body), supported if tags == [supported] else None
+
+        def generate_with_sleep(
+            *, mood: AdviceMood, character_id: AdviceCharacterId, total_sleep_minutes: int
+        ) -> str:
+            prompt = (
+                f"Actual sleep last night: {total_sleep_minutes} minutes.\n"
+                + prompts[mood, character_id]
             )
+            return generate_prompt(prompt)
+
+        yield PublicAdviceRuntime(
+            authenticate=PostgresAdviceInvites(dsn).authenticate,
+            quota=PostgresDailyAdviceQuota(
+                dsn, per_user=per_user, total=total, maximum_cost=MAXIMUM_COST_MICRODOLLARS
+            ),
+            generate=generate,
+            generate_with_sleep=generate_with_sleep,
+            generate_with_expression=generate_with_expression,
+        )

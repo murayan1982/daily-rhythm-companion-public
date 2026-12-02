@@ -1,10 +1,10 @@
-# DRC 4.2.0-beta.2 の HTTPS Backend をセットアップする
+# DRC 4.2.0-beta.3 の HTTPS Backend をセットアップする
 
-[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.2)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。Backend の構築手順は beta.1 と beta.2 で共通です。
+[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.3)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。Backend の構築手順は beta.2 と beta.3 で共通です。表情連動に対応していない旧 Backend や、表情タグのない応答では、通常の表情を表示します。
 
 ## 1. PostgreSQL を初期化する
 
-[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.2)（`e7a650d`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
+[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.3)（`5f55ca6`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
 
 Windows PowerShell では、リポジトリ直下から `Set-Location .\backend` で移動します。`No module named scripts.public_advice_invite` が出たら、`Get-Location` で作業場所が `backend` か確認してください。
 
@@ -93,6 +93,8 @@ python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 - **beta.1（vc14）** は A301OP で、アドバイス生成、初回の読み上げ・途中停止・聞き直し、会話2往復、返信の読み上げまで通しで確認しました。
 - **beta.2（vc15）** は A301OP で、接続エラーと無効な招待（HTTP 401）に対応する案内、および端末内アドバイスへの切り替えを確認しました。HTTP 429・503 の案内は今回の実機確認の対象外です。
 
+- **beta.3（vc16）** は A301OP で、Gemini によるアドバイス生成と通常表情を確認しました。この応答のタグ有無は未確認です。固定応答では寄り添い・通常の表情を確認し、会話と音声はボタン表示まで確認しました。
+
 2026-12-01 JST に、新規検証用 DB の初期化、Render の Web Service の起動、短期招待の発行、A301OP の beta.2 APK からの HTTPS 接続確認まで完了しました。この新規 Backend での招待認証、アドバイス生成、会話、読み上げは今回の検証範囲外です。
 
-[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.2/README.md#drc-420-beta1-の通信と端末内のデータ)
+[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.3/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.3/README.md#drc-420-beta1-の通信と端末内のデータ)

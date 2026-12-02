@@ -7,6 +7,7 @@ import 'debug_advice_conversation.dart';
 import 'debug_ai_advice.dart';
 import 'health_connect_sleep_card.dart';
 import 'invite_advice.dart';
+import 'invite_conversation_controls.dart';
 
 void main() {
   runApp(
@@ -49,11 +50,17 @@ Widget buildInviteDebugApp({
       sleepEndpoint: _debugAdviceEndpoint,
       conversationControls: !enableConversation
           ? null
-          : (character, reference, audio) => _InviteConversationControls(
+          : (character, reference, audio) => InviteConversationControls(
               key: UniqueKey(),
-              conversation: (close) => DebugAdviceConversation(
+              conversation: (close, playback) => DebugAdviceConversation(
                 character: character,
-                textOnly: true,
+                inviteMode: true,
+                playback: enableVoice ? playback : null,
+                voice: enableVoice
+                    ? (id) => adviceVoiceWithFetch(
+                        (ref) => debugClient.fetchConversationAudio(id, ref),
+                      )
+                    : null,
                 start: () => debugClient.startConversation(reference),
                 send: debugClient.sendChatTurn,
                 end: debugClient.endConversation,
@@ -63,7 +70,7 @@ Widget buildInviteDebugApp({
             ),
       audioControls: !enableVoice
           ? null
-          : (character, ref) => _InvitePlayback(
+          : (character, ref) => InvitePlayback(
               key: UniqueKey(),
               voice:
                   characterVoice?.call(character) ??
@@ -78,73 +85,5 @@ Widget buildInviteDebugApp({
     ),
     tokenLabel: '招待トークン（検証用）',
     initiallyShowToken: true,
-  );
-}
-
-class _InviteConversationControls extends StatefulWidget {
-  const _InviteConversationControls({
-    required super.key,
-    required this.conversation,
-    required this.audio,
-  });
-
-  final Widget Function(VoidCallback close) conversation;
-  final Widget? audio;
-
-  @override
-  State<_InviteConversationControls> createState() =>
-      _InviteConversationControlsState();
-}
-
-class _InviteConversationControlsState
-    extends State<_InviteConversationControls> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (_open) return widget.conversation(() => setState(() => _open = false));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ?widget.audio,
-        TextButton(
-          onPressed: () => setState(() => _open = true),
-          child: const Text('会話を続ける'),
-        ),
-      ],
-    );
-  }
-}
-
-class _InvitePlayback extends StatefulWidget {
-  const _InvitePlayback({
-    required super.key,
-    required this.voice,
-    required this.reference,
-  });
-
-  final DebugAdviceVoice voice;
-  final String reference;
-
-  @override
-  State<_InvitePlayback> createState() => _InvitePlaybackState();
-}
-
-class _InvitePlaybackState extends State<_InvitePlayback> {
-  final _playback = DebugAdvicePlayback();
-
-  @override
-  void dispose() {
-    _playback.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => DebugAdvicePlaybackControls(
-    playback: _playback,
-    voice: widget.voice,
-    input: widget.reference,
-    playLabel: '音声再生',
-    replacePlayWithStop: true,
   );
 }

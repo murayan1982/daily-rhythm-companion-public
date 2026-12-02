@@ -12,6 +12,10 @@ typedef DebugChatReply = ({
   String? voiceRef,
 });
 
+class InviteConversationUnavailable implements Exception {
+  const InviteConversationUnavailable();
+}
+
 class DebugAdviceConversation extends StatefulWidget {
   const DebugAdviceConversation({
     required this.character,
@@ -21,10 +25,10 @@ class DebugAdviceConversation extends StatefulWidget {
     required this.send,
     required this.end,
     this.voice,
-    this.textOnly = false,
+    this.inviteMode = false,
     required this.onClose,
     super.key,
-  }) : assert(textOnly || (playback != null && voice != null));
+  }) : assert((playback == null) == (voice == null));
 
   final ProductionCharacter character;
   final String adviceTag;
@@ -38,7 +42,7 @@ class DebugAdviceConversation extends StatefulWidget {
   send;
   final Future<void> Function(String sessionId) end;
   final DebugAdviceVoice Function(String sessionId)? voice;
-  final bool textOnly;
+  final bool inviteMode;
   final VoidCallback onClose;
 
   @override
@@ -53,11 +57,12 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
   String? _pendingQuestion;
   String? _error;
   late bool _busy;
+  bool _expired = false;
 
   @override
   void initState() {
     super.initState();
-    _busy = !widget.textOnly;
+    _busy = !widget.inviteMode;
     if (_busy) unawaited(_start());
   }
 
@@ -91,8 +96,9 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
   Future<void> _send() async {
     final current = _session;
     final question = _input.text.trim();
-    if ((current == null && !widget.textOnly) ||
+    if ((current == null && !widget.inviteMode) ||
         _busy ||
+        _expired ||
         (current != null && _turns.length >= current.turnLimit) ||
         question.isEmpty) {
       return;
@@ -114,6 +120,14 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
         _pendingQuestion = null;
         _input.clear();
         _busy = false;
+      });
+    } on InviteConversationUnavailable {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _expired = true;
+        _session = null;
+        _error = '会話を続けられません。入力を残しました。アドバイスを生成し直してください。';
       });
     } catch (_) {
       if (!mounted) return;
@@ -152,8 +166,8 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         OutlinedButton(onPressed: widget.onClose, child: const Text('会話を終了')),
-        if (widget.textOnly) const Text('メッセージと直前のアドバイスを返信の生成に使います。'),
-        if (!widget.textOnly)
+        if (widget.inviteMode) const Text('メッセージと直前のアドバイスを返信の生成に使います。'),
+        if (!widget.inviteMode)
           DebugAdviceExpression(
             widget.character,
             latest?.expressionTag ?? widget.adviceTag,
@@ -165,16 +179,21 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
             child: Text('$name：${turn.reply.message}'),
           ),
         ],
-        if (!widget.textOnly && session != null && latest != null && !_busy)
+        if (widget.playback != null &&
+            session != null &&
+            latest != null &&
+            !_busy)
           if (latest.voiceRef case final ref?)
             DebugAdvicePlaybackControls(
               playback: widget.playback!,
               voice: widget.voice!(session.id),
               input: ref,
+              playLabel: widget.inviteMode ? '音声再生' : '再生',
+              replacePlayWithStop: widget.inviteMode,
             )
           else
             Text('$nameの読み上げは利用できません。'),
-        if ((session != null || widget.textOnly) && !full) ...[
+        if ((session != null || widget.inviteMode) && !full) ...[
           TextField(
             controller: _input,
             readOnly: _pendingQuestion != null,
@@ -182,14 +201,16 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
             minLines: 1,
             maxLines: 3,
             decoration: InputDecoration(
-              labelText: widget.textOnly ? 'メッセージ' : '質問',
+              labelText: widget.inviteMode ? 'メッセージ' : '質問',
             ),
             onChanged: (_) => setState(() {}),
           ),
           TextButton(
-            onPressed: !_busy && _input.text.trim().isNotEmpty ? _send : null,
+            onPressed: !_busy && !_expired && _input.text.trim().isNotEmpty
+                ? _send
+                : null,
             child: Text(
-              widget.textOnly
+              widget.inviteMode
                   ? '送信'
                   : _error == null
                   ? '質問を送る'
@@ -205,7 +226,7 @@ class _DebugAdviceConversationState extends State<DebugAdviceConversation> {
           ),
         if (_error case final error?)
           Semantics(liveRegion: true, child: Text(error)),
-        if (_error != null && session == null && !widget.textOnly)
+        if (_error != null && session == null && !widget.inviteMode)
           TextButton(
             onPressed: () {
               setState(() {

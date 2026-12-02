@@ -12,12 +12,14 @@ class ProductionHomeScreen extends StatelessWidget {
     this.characterPortrait,
     this.adviceExtension,
     this.onlineAdvice,
+    this.connectionSettings,
   });
 
   final Widget? journeyHeader;
   final CharacterPortraitBuilder? characterPortrait;
   final JourneyAdviceBuilder? adviceExtension;
   final ProductionOnlineAdvice? onlineAdvice;
+  final WidgetBuilder? connectionSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +41,14 @@ class ProductionHomeScreen extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (connectionSettings case final settings?)
+            IconButton(
+              tooltip: 'HTTPS 接続設定',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: settings),
+              ),
+            ),
           Semantics(
             label: 'アプリについて',
             button: true,

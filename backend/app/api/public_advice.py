@@ -7,7 +7,12 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.models.advice import PublicAdviceProblem, PublicAdviceRequest, PublicAdviceResponse
+from app.models.advice import (
+    PublicAdviceProblem,
+    PublicAdviceRequest,
+    PublicAdviceResponse,
+    PublicAdviceWithExpression,
+)
 from app.services.public_advice import PublicAdviceRuntime
 
 
@@ -66,6 +71,17 @@ def generate_validated_advice(
     *,
     total_sleep_minutes: int | None = None,
 ) -> PublicAdviceResponse:
+    user_id = authenticate_advice_user(credentials, runtime)
+    assert runtime is not None
+    return generate_advice_for_user(
+        request, response, runtime, user_id, total_sleep_minutes=total_sleep_minutes
+    )
+
+
+def authenticate_advice_user(
+    credentials: HTTPAuthorizationCredentials | None,
+    runtime: PublicAdviceRuntime | None,
+) -> str:
     if runtime is None:
         raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)
 
@@ -77,7 +93,19 @@ def generate_validated_advice(
         raise HTTPException(
             401, "authentication_required", headers={**_NO_STORE, "WWW-Authenticate": "Bearer"}
         )
+    return user_id
 
+
+def generate_advice_for_user(
+    request: PublicAdviceRequest,
+    response: Response,
+    runtime: PublicAdviceRuntime,
+    user_id: str,
+    *,
+    total_sleep_minutes: int | None = None,
+    include_expression: bool = False,
+) -> PublicAdviceResponse:
+    generate_with_expression = runtime.generate_with_expression if include_expression else None
     generate_with_sleep = runtime.generate_with_sleep
     if total_sleep_minutes is not None and generate_with_sleep is None:
         raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)
@@ -96,9 +124,13 @@ def generate_validated_advice(
                 character_id=request.character_id,
                 total_sleep_minutes=total_sleep_minutes,
             )
+            reply = PublicAdviceResponse(message=message)
+        elif generate_with_expression is not None:
+            message, tag = generate_with_expression(mood=request.mood, character_id=request.character_id)
+            reply = PublicAdviceWithExpression(message=message, expression_tag=tag)
         else:
             message = runtime.generate(mood=request.mood, character_id=request.character_id)
-        reply = PublicAdviceResponse(message=message)
+            reply = PublicAdviceResponse(message=message)
     except Exception:
         raise HTTPException(502, "upstream_failure", headers=_NO_STORE) from None
 
