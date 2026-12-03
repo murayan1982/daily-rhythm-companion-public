@@ -16,6 +16,8 @@ typedef ProductionAdviceGenerator =
 enum ProductionAdviceFailure implements Exception {
   authentication,
   quota,
+  userQuota,
+  globalQuota,
   unavailable,
   connection,
 }
@@ -122,6 +124,8 @@ class _ProductionDailyAdviceState extends State<ProductionDailyAdvice> {
       ProductionAdviceFailure.authentication =>
         'HTTPS 接続設定で、接続先が発行した招待トークンを確認してください。',
       ProductionAdviceFailure.quota => 'AI アドバイスの利用上限に達しました。日次枠と月次枠を確認してください。',
+      ProductionAdviceFailure.userQuota => '日次枠が切り替わる午前9時（日本時間）以降にお試しください',
+      ProductionAdviceFailure.globalQuota => '日次枠と月次の残額を接続先の運用者に確認してください',
       ProductionAdviceFailure.unavailable =>
         'サーバーの生成機能を利用できません。接続先の運用者に確認してください。',
       ProductionAdviceFailure.connection =>

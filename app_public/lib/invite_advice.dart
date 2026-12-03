@@ -51,6 +51,7 @@ class InviteAdviceClient {
   final InviteAdviceConversationControls? conversationControls;
   final InviteBetaControls? betaControls;
   final Uri? sleepEndpoint;
+  static const _maxResponseBytes = 4096;
   static final _voiceRefPattern = RegExp(r'^[A-Za-z0-9_-]{32}$');
 
   Future<ProductionGeneratedAdvice> generate({
@@ -65,9 +66,13 @@ class InviteAdviceClient {
         totalSleepMinutes >= 1 &&
         totalSleepMinutes <= 1440 &&
         (sleepEndpoint != null || beta != null);
+    final send =
+        transport ??
+        (endpoint, headers, body) =>
+            post(endpoint, headers, body, readQuotaBody: true);
     final InviteAdviceHttpResponse reply;
     try {
-      reply = await (transport ?? post)(
+      reply = await send(
         useSleep && beta == null && conversationControls == null
             ? sleepEndpoint!
             : endpoint,
@@ -95,7 +100,7 @@ class InviteAdviceClient {
       case HttpStatus.unauthorized:
         throw ProductionAdviceFailure.authentication;
       case HttpStatus.tooManyRequests:
-        throw ProductionAdviceFailure.quota;
+        throw _quotaFailure(reply.body);
       case HttpStatus.serviceUnavailable:
         throw ProductionAdviceFailure.unavailable;
       default:
@@ -163,17 +168,42 @@ class InviteAdviceClient {
     throw const FormatException('Invalid invite advice response');
   }
 
+  static ProductionAdviceFailure _quotaFailure(String body) {
+    if (body.isEmpty ||
+        body.length > _maxResponseBytes ||
+        utf8.encode(body).length > _maxResponseBytes) {
+      return ProductionAdviceFailure.quota;
+    }
+    try {
+      return switch (jsonDecode(body)) {
+        {'detail': 'user_quota_exceeded'} => ProductionAdviceFailure.userQuota,
+        {'detail': 'global_quota_exceeded'} =>
+          ProductionAdviceFailure.globalQuota,
+        _ => ProductionAdviceFailure.quota,
+      };
+    } on FormatException {
+      return ProductionAdviceFailure.quota;
+    }
+  }
+
   static Future<InviteAdviceHttpResponse> post(
     Uri endpoint,
     Map<String, String> headers,
-    String body,
-  ) async {
+    String body, {
+    bool readQuotaBody = false,
+  }) async {
     const timeout = Duration(seconds: 15);
     final client = HttpClient()
       ..connectionTimeout = timeout
       ..findProxy = (_) => 'DIRECT';
     try {
-      return await _send(client, endpoint, headers, body).timeout(timeout);
+      return await _send(
+        client,
+        endpoint,
+        headers,
+        body,
+        readQuotaBody: readQuotaBody,
+      ).timeout(timeout);
     } finally {
       client.close(force: true);
     }
@@ -183,25 +213,34 @@ class InviteAdviceClient {
     HttpClient client,
     Uri endpoint,
     Map<String, String> headers,
-    String body,
-  ) async {
+    String body, {
+    required bool readQuotaBody,
+  }) async {
     final request = await client.postUrl(endpoint);
     request.followRedirects = false;
     request.persistentConnection = false;
     headers.forEach(request.headers.set);
     request.add(utf8.encode(body));
     final response = await request.close();
-    if (response.statusCode != 200) {
-      return (status: response.statusCode, body: '');
+    final status = response.statusCode;
+    final isQuota = readQuotaBody && status == HttpStatus.tooManyRequests;
+    if (status != HttpStatus.ok && !isQuota) {
+      return (status: status, body: '');
     }
     final bytes = <int>[];
     await for (final chunk in response) {
-      if (bytes.length + chunk.length > 4096) {
+      if (bytes.length + chunk.length > _maxResponseBytes) {
+        if (isQuota) return (status: status, body: '');
         throw const FormatException('Invite advice response is too large');
       }
       bytes.addAll(chunk);
     }
-    return (status: 200, body: utf8.decode(bytes));
+    try {
+      return (status: status, body: utf8.decode(bytes));
+    } on FormatException {
+      if (isQuota) return (status: status, body: '');
+      rethrow;
+    }
   }
 }
 
