@@ -4,7 +4,7 @@ from typing import Annotated, Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.api.public_advice import (
     PublicAdviceRoute,
@@ -29,6 +29,17 @@ from app.services.public_advice import PublicAdviceRuntime
 router = APIRouter(prefix="/v1", route_class=PublicAdviceRoute)
 _NO_STORE = {"Cache-Control": "no-store"}
 Ref = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{32}$")]
+
+
+class ConversationAdviceRequest(PublicAdviceRequest):
+    total_sleep_minutes: Annotated[int, Field(ge=1, le=1440)] | None = None
+
+    @field_validator("total_sleep_minutes")
+    @classmethod
+    def require_minutes_when_present(cls, value: int | None) -> int:
+        if value is None:
+            raise ValueError("Sleep minutes must be an integer.")
+        return value
 
 
 class AdviceRef(BaseModel):
@@ -99,13 +110,14 @@ BetaAccess = Annotated[Access, Depends(_authenticate)]
 
 @router.post("/conversation/advice")
 def create_advice(
-    body: PublicAdviceRequest,
+    body: ConversationAdviceRequest,
     response: Response,
     access: BetaAccess,
     expression: Annotated[str | None, Header(alias="X-DRC-Advice-Expression")] = None,
 ):
     advice = generate_advice_for_user(
-        body, response, access.advice, access.user_id, include_expression=expression == "1"
+        body, response, access.advice, access.user_id,
+        total_sleep_minutes=body.total_sleep_minutes, include_expression=expression == "1",
     )
     has_voice = access.beta.has_voice(body.character_id)
     ref = access.beta.conversations.remember_advice(

@@ -35,6 +35,12 @@ class ExpressiveAdviceGenerator(Protocol):
     ) -> tuple[str, str | None]: ...
 
 
+class SleepExpressionAdviceGenerator(Protocol):
+    def __call__(
+        self, *, mood: AdviceMood, character_id: AdviceCharacterId, total_sleep_minutes: int
+    ) -> tuple[str, str | None]: ...
+
+
 @dataclass(frozen=True)
 class PublicAdviceRuntime:
     authenticate: Callable[[str], str | None]
@@ -42,6 +48,7 @@ class PublicAdviceRuntime:
     generate: AdviceGenerator
     generate_with_sleep: SleepAdviceGenerator | None = None
     generate_with_expression: ExpressiveAdviceGenerator | None = None
+    generate_with_sleep_and_expression: SleepExpressionAdviceGenerator | None = None
 
 
 class LocalAdviceTokenVerifier:

@@ -2,7 +2,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.main import app as normal_app
-from app.public_main import app
+from app.public_main import app, create_public_advice_app
+from app.services.public_advice import InMemoryDailyAdviceQuota, PublicAdviceRuntime
 from scripts.public_advice_invite import create_local_app
 
 
@@ -52,3 +53,29 @@ def test_public_app_exposes_only_advice_and_health(monkeypatch, fixed_response):
         for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
             assert client.get(path).status_code == 404
             assert client.head(path).status_code == 404
+
+
+@pytest.mark.parametrize(("chat", "chat_ready", "combined", "advertised"), [
+    (False, True, True, False),
+    (True, False, True, False),
+    (True, True, False, False),
+    (True, True, True, True),
+])
+def test_health_only_advertises_available_conversation_sleep_advice(
+    chat, chat_ready, combined, advertised
+):
+    candidate = create_public_advice_app(enable_chat_voice=chat)
+    candidate.state.public_advice_runtime = PublicAdviceRuntime(
+        authenticate=lambda _: None,
+        quota=InMemoryDailyAdviceQuota(per_user=1, total=1),
+        generate=lambda **_: "普通。",
+        generate_with_sleep=lambda **_: "睡眠。",
+        generate_with_sleep_and_expression=(lambda **_: ("助言。", "supportive"))
+        if combined else None,
+    )
+    if chat_ready:
+        candidate.state.public_chat_voice_runtime = object()
+    with TestClient(candidate) as client:
+        response = client.get("/health")
+    assert (response.status_code, response.json()) == (200, {"status": "ok"})
+    assert response.headers.get("X-DRC-Sleep-Advice") == ("1" if advertised else None)

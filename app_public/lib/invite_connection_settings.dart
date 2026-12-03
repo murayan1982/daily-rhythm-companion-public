@@ -29,15 +29,37 @@ Uri? _parseOrigin(String input) {
   return uri.replace(path: '');
 }
 
+typedef InviteHealthCheck =
+    Future<({int status, String? sleepAdvice})> Function(Uri endpoint);
+
+Future<({int status, String? sleepAdvice})> _getHealth(Uri endpoint) async {
+  final client = HttpClient()..findProxy = (_) => 'DIRECT';
+  try {
+    return await (() async {
+      final request = await client.getUrl(endpoint);
+      request.followRedirects = false;
+      final response = await request.close();
+      return (
+        status: response.statusCode,
+        sleepAdvice: response.headers.value('X-DRC-Sleep-Advice'),
+      );
+    })().timeout(const Duration(seconds: 15));
+  } finally {
+    client.close(force: true);
+  }
+}
+
 class InviteConnectionApp extends StatefulWidget {
   const InviteConnectionApp({
     super.key,
     this.defaultOrigin,
     required this.createClient,
+    this.checkHealth = _getHealth,
   });
 
   final Uri? defaultOrigin;
   final InviteAdviceClient Function(Uri endpoint) createClient;
+  final InviteHealthCheck checkHealth;
 
   @override
   State<InviteConnectionApp> createState() => _InviteConnectionAppState();
@@ -48,6 +70,9 @@ class _InviteConnectionAppState extends State<InviteConnectionApp> {
   String _token = '';
   int _revision = 0;
   bool _loaded = false;
+  bool _sleepAdviceSupported = false;
+  bool _includeSleep = false;
+  int? _actualSleepMinutes;
 
   @override
   void initState() {
@@ -72,13 +97,28 @@ class _InviteConnectionAppState extends State<InviteConnectionApp> {
     });
   }
 
-  Future<void> _save(Uri? origin, String token) async {
+  Future<void> _save(Uri? origin, String token, bool supportsSleep) async {
     await _storage.invokeMethod<void>('writeOrigin', origin?.toString() ?? '');
-    if (!mounted || (origin == _origin && token == _token)) return;
+    if (!mounted) return;
+    final connectionChanged = origin != _origin || token != _token;
+    if (!connectionChanged && _sleepAdviceSupported == supportsSleep) return;
     setState(() {
       _origin = origin;
       _token = token;
-      _revision++;
+      _sleepAdviceSupported = supportsSleep;
+      if (connectionChanged || !supportsSleep) _includeSleep = false;
+      if (connectionChanged) {
+        _actualSleepMinutes = null;
+        _revision++;
+      }
+    });
+  }
+
+  void _updateSleepMinutes(int? minutes) {
+    if (_actualSleepMinutes == minutes) return;
+    setState(() {
+      _actualSleepMinutes = minutes;
+      if (minutes == null) _includeSleep = false;
     });
   }
 
@@ -89,14 +129,23 @@ class _InviteConnectionAppState extends State<InviteConnectionApp> {
     final client = origin != null && token.isNotEmpty
         ? widget.createClient(origin.replace(path: '/v1/advice'))
         : null;
+    final showSleepSwitch =
+        _sleepAdviceSupported && client?.betaControls != null;
     return ProductionApp(
       key: ValueKey(_revision),
-      journeyHeader: const HealthConnectSleepCard(),
+      journeyHeader: HealthConnectSleepCard(
+        onActualSleepMinutesChanged: _updateSleepMinutes,
+      ),
       characterPortrait: buildBundledCharacterPortrait,
       connectionSettings: !_loaded
           ? null
-          : (_) =>
-                _ConnectionSettings(origin: origin, token: token, save: _save),
+          : (_) => _ConnectionSettings(
+              origin: origin,
+              token: token,
+              supportsSleep: _sleepAdviceSupported,
+              checkHealth: widget.checkHealth,
+              save: _save,
+            ),
       onlineAdvice: client == null
           ? null
           : (
@@ -104,8 +153,26 @@ class _InviteConnectionAppState extends State<InviteConnectionApp> {
                 mood: mood,
                 character: character,
                 token: token,
+                totalSleepMinutes: showSleepSwitch && _includeSleep
+                    ? _actualSleepMinutes
+                    : null,
               ),
-              settings: const Text('生成すると、気分とキャラクターを設定済みのサーバーへ送信します。'),
+              settings: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('生成すると、気分とキャラクターを設定済みのサーバーへ送信します。'),
+                  if (showSleepSwitch)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('睡眠時間をアドバイスに使う'),
+                      subtitle: const Text('オンにすると、昨夜の実睡眠時間（分）を初回生成時に送信します。'),
+                      value: _includeSleep,
+                      onChanged: _actualSleepMinutes == null
+                          ? null
+                          : (value) => setState(() => _includeSleep = value),
+                    ),
+                ],
+              ),
             ),
     );
   }
@@ -115,12 +182,16 @@ class _ConnectionSettings extends StatefulWidget {
   const _ConnectionSettings({
     required this.origin,
     required this.token,
+    required this.supportsSleep,
+    required this.checkHealth,
     required this.save,
   });
 
   final Uri? origin;
   final String token;
-  final Future<void> Function(Uri?, String) save;
+  final bool supportsSleep;
+  final InviteHealthCheck checkHealth;
+  final Future<void> Function(Uri?, String, bool) save;
 
   @override
   State<_ConnectionSettings> createState() => _ConnectionSettingsState();
@@ -130,6 +201,7 @@ class _ConnectionSettingsState extends State<_ConnectionSettings> {
   late final _url = TextEditingController(text: widget.origin?.toString());
   late final _token = TextEditingController(text: widget.token);
   Uri? _draftOrigin;
+  late bool _supportsSleep = widget.supportsSleep;
   bool _busy = false;
   String? _status;
 
@@ -141,7 +213,10 @@ class _ConnectionSettingsState extends State<_ConnectionSettings> {
 
   void _urlChanged(String value) {
     final next = _parseOrigin(value);
-    if (next != _draftOrigin) _token.clear();
+    if (next != _draftOrigin) {
+      _token.clear();
+      _supportsSleep = false;
+    }
     setState(() {
       _draftOrigin = next;
       _status = null;
@@ -155,22 +230,19 @@ class _ConnectionSettingsState extends State<_ConnectionSettings> {
       _busy = true;
       _status = null;
     });
-    final client = HttpClient()..findProxy = (_) => 'DIRECT';
     var reachable = false;
+    var supportsSleep = false;
     try {
-      reachable = await (() async {
-        final request = await client.getUrl(origin.replace(path: '/health'));
-        request.followRedirects = false;
-        return (await request.close()).statusCode == HttpStatus.ok;
-      })().timeout(const Duration(seconds: 15));
+      final result = await widget.checkHealth(origin.replace(path: '/health'));
+      reachable = result.status == HttpStatus.ok;
+      supportsSleep = reachable && result.sleepAdvice == '1';
     } catch (_) {
       // Treat network and TLS errors as a failed connection check.
-    } finally {
-      client.close(force: true);
     }
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _supportsSleep = supportsSleep && origin == _draftOrigin;
       _status = reachable
           ? 'サーバーに接続できました。招待の有効性は生成時に確認します。'
           : 'サーバーに接続できませんでした。URL とサーバーの状態を確認してください。';
@@ -185,7 +257,11 @@ class _ConnectionSettingsState extends State<_ConnectionSettings> {
     }
     setState(() => _busy = true);
     try {
-      await widget.save(clear ? null : _draftOrigin, token);
+      await widget.save(
+        clear ? null : _draftOrigin,
+        token,
+        !clear && _supportsSleep,
+      );
     } catch (_) {
       if (mounted) {
         setState(() {
