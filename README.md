@@ -20,11 +20,13 @@ Daily Rhythm Companion（DRC）は、今日の気分を選び、ミナ・ソラ�
 - [Android 公開ベータ（DRC_v4.1.0-beta）](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.1.0-beta)
 - [公開ベータのプライバシーポリシー](PRIVACY.md)
 
-## 開発者向けデモを試す（4.2.0-beta.3）
+## 開発者向けデモを試す（4.2.0-beta.4）
 
-[署名済み APK](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.3)をインストールすると、接続設定なしで端末内アドバイスを試せます。オンライン生成に失敗すると、端末内アドバイスとともに、招待・利用枠・サーバー・接続の問題に応じた案内が表示されます。
+[署名済み APK](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.4)をインストールすると、接続設定なしで端末内アドバイスを試せます。オンライン生成に失敗すると、端末内アドバイスとともに、招待・利用枠・サーバー・接続の問題に応じた案内が表示されます。
 
-初回 AI アドバイスの表情連動には、対応する 4.2.0-beta.3 の Backend が必要です。
+初回 AI アドバイスの表情連動には、表情連動に対応する Backend が必要です。
+
+対応 Backend で「接続確認」を行い、実睡眠時間を取得すると、「睡眠時間をアドバイスに使う」を選べます。初期値はオフです。オンにしたときだけ、昨夜の実睡眠時間の合計（分）を初回生成に送ります。旧 Backend では気分とキャラクターで通常どおり生成できます。
 
 HTTPS Backend の構築、招待の発行、アプリへの接続は[開発者向けセットアップ手順](docs/v42_developer_backend_setup.md)を参照してください。
 

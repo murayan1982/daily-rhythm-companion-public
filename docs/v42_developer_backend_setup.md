@@ -1,10 +1,10 @@
-# DRC 4.2.0-beta.3 の HTTPS Backend をセットアップする
+# DRC 4.2.0-beta.4 の HTTPS Backend をセットアップする
 
-[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.3)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。Backend の構築手順は beta.2 と beta.3 で共通です。表情連動に対応していない旧 Backend や、表情タグのない応答では、通常の表情を表示します。
+[署名済み APK と SHA-256](https://github.com/murayan1982/daily-rhythm-companion-public/releases/tag/DRC_v4.2.0-beta.4)を取得します。この手順では、自前の HTTPS Backend でミナのアドバイス・会話・読み上げを試します。Backend の構築手順は beta.2、beta.3、beta.4 で共通です。表情連動に対応していない旧 Backend や、表情タグのない応答では、通常の表情を表示します。
 
 ## 1. PostgreSQL を初期化する
 
-[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.3)（`5f55ca6`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
+[公開 APK と同じタグのソース](https://github.com/murayan1982/daily-rhythm-companion-public/tree/DRC_v4.2.0-beta.4)（`06174e7`）と、専用の PostgreSQL DB を用意します。運営者のシェルで `backend` を開き、`DRC_PUBLIC_ADVICE_POSTGRES_DSN` にそのシェルから接続できる DSN を設定します。Render の外から操作する場合は External URL を使います。
 
 Windows PowerShell では、リポジトリ直下から `Set-Location .\backend` で移動します。`No module named scripts.public_advice_invite` が出たら、`Get-Location` で作業場所が `backend` か確認してください。
 
@@ -82,9 +82,10 @@ python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 ```
 
 1. Render が Web Service に表示する公開 HTTPS URL をコピーし、アプリの歯車から「HTTPS 接続設定」を開いて貼り付けます。URL に `/health` は付けません。
-2. 「接続確認」を押します。アプリが `GET /health` の応答を確認する操作で、招待トークンは不要です。
+2. 「接続確認」を押します。アプリが `GET /health` の応答を確認する操作で、招待トークンは不要です。睡眠付き生成に対応する Backend は HTTP 200 と `X-DRC-Sleep-Advice: 1` ヘッダーを返します。
 3. 招待トークンを入力して「保存」を押します。招待認証は生成時に行われます。アプリを再起動した場合はトークンを再入力します。
-4. ミナを選び、アドバイス生成 → 初回の読み上げ → 会話 → 返信の読み上げを試します。
+4. 睡眠時間を使う場合は、「接続確認」のあとに「保存」を押してホームに戻り、「睡眠を読み込む」を押します。実睡眠時間が表示されたら、初期値がオフの「睡眠時間をアドバイスに使う」をオンにします。
+5. 気分とミナを選び、「アドバイス生成」を押します。スイッチがオンで実睡眠時間を取得済みの場合に限り、初回生成に実睡眠時間の合計（分）が含まれます。旧 Backend では、気分とキャラクターで通常どおり生成できます。生成後は初回の読み上げ、会話、返信の読み上げを試せます。
 
 生成に失敗した場合は、招待の期限、発行した DB、参加者 ID を照合します。HTTP 429 の場合は UTC 日次枠と当月の予約枠を確認します。HTTP 503 の場合は Backend の起動ログで Gemini・会話・音声の初期化結果を確認します。
 
@@ -95,6 +96,8 @@ python -m scripts.public_advice_invite issue drc-demo --ttl-hours 1
 
 - **beta.3（vc16）** は A301OP で、Gemini によるアドバイス生成と通常表情を確認しました。この応答のタグ有無は未確認です。固定応答では寄り添い・通常の表情を確認し、会話と音声はボタン表示まで確認しました。
 
+- **beta.4（vc17）** は A301OP で、睡眠時間付きのオンライン生成と、ミナの寄り添い表情 😌 を確認しました。会話・読み上げはボタン表示まで確認しました。
+
 2026-12-01 JST に、新規検証用 DB の初期化、Render の Web Service の起動、短期招待の発行、A301OP の beta.2 APK からの HTTPS 接続確認まで完了しました。この新規 Backend での招待認証、アドバイス生成、会話、読み上げは今回の検証範囲外です。
 
-[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.3/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.3/README.md#drc-420-beta1-の通信と端末内のデータ)
+[実機検証記録と運営手順](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.4/backend/PUBLIC_ADVICE_INVITE_TEST.md) · [通信とデータの取り扱い](https://github.com/murayan1982/daily-rhythm-companion-public/blob/DRC_v4.2.0-beta.4/README.md#drc-420-beta3-の通信と端末内のデータ)
