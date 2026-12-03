@@ -3,7 +3,7 @@ description: "Android-only public application shell for Daily Rhythm Companion."
 publish_to: 'none'
 
 # Android invite beta candidate version and build number.
-version: 4.2.0-beta.3+16
+version: 4.2.0-beta.4+17
 
 environment:
   sdk: ^3.11.5

@@ -1,12 +1,22 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 
+from app.api.public_advice import get_public_advice_runtime
 from app.api.public_advice import router as advice_router
 from app.services.public_advice_startup import public_advice_lifespan
 
 
-def health():
+def health(request: Request, response: Response):
+    advice = get_public_advice_runtime(request)
+    response.headers["Cache-Control"] = "no-store"
+    if (
+        getattr(request.app.state, "public_chat_voice_enabled", False)
+        and getattr(request.app.state, "public_chat_voice_runtime", None) is not None
+        and advice is not None
+        and advice.generate_with_sleep_and_expression is not None
+    ):
+        response.headers["X-DRC-Sleep-Advice"] = "1"
     return {"status": "ok"}
 
 

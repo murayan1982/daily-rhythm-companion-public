@@ -107,8 +107,11 @@ def generate_advice_for_user(
 ) -> PublicAdviceResponse:
     generate_with_expression = runtime.generate_with_expression if include_expression else None
     generate_with_sleep = runtime.generate_with_sleep
-    if total_sleep_minutes is not None and generate_with_sleep is None:
-        raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)
+    generate_with_both = runtime.generate_with_sleep_and_expression
+    if total_sleep_minutes is not None:
+        required_generator = generate_with_both if include_expression else generate_with_sleep
+        if required_generator is None:
+            raise HTTPException(503, "advice_unavailable", headers=_NO_STORE)
 
     try:
         exceeded = runtime.quota.reserve(user_id)
@@ -118,7 +121,14 @@ def generate_advice_for_user(
         raise HTTPException(429, exceeded, headers=_NO_STORE)
 
     try:
-        if total_sleep_minutes is not None and generate_with_sleep is not None:
+        if total_sleep_minutes is not None and include_expression and generate_with_both is not None:
+            message, tag = generate_with_both(
+                mood=request.mood,
+                character_id=request.character_id,
+                total_sleep_minutes=total_sleep_minutes,
+            )
+            reply = PublicAdviceWithExpression(message=message, expression_tag=tag)
+        elif total_sleep_minutes is not None and generate_with_sleep is not None:
             message = generate_with_sleep(
                 mood=request.mood,
                 character_id=request.character_id,

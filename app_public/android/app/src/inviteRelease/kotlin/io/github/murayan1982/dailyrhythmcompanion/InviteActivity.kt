@@ -4,6 +4,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class InviteActivity : MainActivity() {
+    override val allowsSleepAdvice = true
     private var connectionChannel: MethodChannel? = null
     private var adviceAudio: AdviceAudio? = null
 

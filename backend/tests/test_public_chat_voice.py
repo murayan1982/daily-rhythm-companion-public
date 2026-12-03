@@ -1,6 +1,7 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import json
+from unittest.mock import Mock
 
 import httpx
 
@@ -79,7 +80,7 @@ def beta():
 
 def test_advice_chat_and_both_audio_quotas(beta):
     post, advice_calls, replies, audio, *_ = beta
-    assert post(_ADVICE, {**_INPUT, "total_sleep_minutes": 350}).status_code == 422
+    assert post(_ADVICE, {**_INPUT, "total_sleep_minutes": 0}).status_code == 422
     advice = post(_ADVICE, _INPUT).json()
     anchor = {"advice_ref": advice["advice_ref"]}
     assert advice["voice_available"]
@@ -137,16 +138,19 @@ def test_advice_chat_and_both_audio_quotas(beta):
     ("1", "gentle_mina", "\nExpression: something-new", None),
     ("1", "gentle_mina", "", None),
 ])
+@pytest.mark.parametrize("minutes", [None, 1, 1440])
 def test_initial_advice_expression_is_opt_in_and_uses_one_reserved_call(
-    header, character, metadata, expected
+    header, character, metadata, expected, minutes
 ):
     sdk = pytest.importorskip("google.genai")
     if sdk.__version__ != GEMINI_SDK_VERSION:
         pytest.skip(f"This transport test requires google-genai {GEMINI_SDK_VERSION}.")
     requests, replies, audio = [], [], []
     body = "今日のアドバイス。"
+    quota = Mock(wraps=InMemoryDailyAdviceQuota(per_user=1, total=1))
 
     def upstream(request):
+        quota.reserve.assert_called_once_with("owner")
         requests.append(json.loads(request.content))
         return httpx.Response(200, json={
             "candidates": [{
@@ -176,11 +180,14 @@ def test_initial_advice_expression_is_opt_in_and_uses_one_reserved_call(
     ) as runtime, TestClient(app) as client:
         app.state.public_advice_runtime = replace(
             runtime, authenticate=lambda token: "owner" if token == "admitted" else None,
-            quota=InMemoryDailyAdviceQuota(per_user=1, total=1),
+            quota=quota,
         )
         payload = {**_INPUT, "character_id": character}
+        if minutes is not None:
+            payload["total_sleep_minutes"] = minutes
         headers = {"X-DRC-Advice-Expression": header} if header is not None else {}
         assert client.post(_ADVICE, json=payload, headers=headers).status_code == 401
+        quota.reserve.assert_not_called()
         assert not requests
 
         client.headers["Authorization"] = "Bearer admitted"
@@ -196,6 +203,10 @@ def test_initial_advice_expression_is_opt_in_and_uses_one_reserved_call(
         assert len(requests) == 1
         request = requests[0]
         prompt = request["contents"][0]["parts"][0]["text"]
+        if minutes is None:
+            assert "Actual sleep last night:" not in prompt
+        else:
+            assert f"Actual sleep last night: {minutes} minutes." in prompt
         assert ("Expression:" in prompt) == (header == "1")
         if expected:
             assert f"Expression: {expected}" in prompt
@@ -212,6 +223,20 @@ def test_initial_advice_expression_is_opt_in_and_uses_one_reserved_call(
         }).status_code == 200
         assert body in replies[0]
         assert all(line not in replies[0] for line in metadata.strip().splitlines())
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 1441, True, "367", 367.0, None])
+def test_public_conversation_rejects_invalid_sleep_before_generating(beta, minutes):
+    post, advice_calls, *_ = beta
+    response = post(_ADVICE, {**_INPUT, "total_sleep_minutes": minutes})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_request"}
+    assert advice_calls == []
+    assert post("/v1/advice", {**_INPUT, "total_sleep_minutes": 367}).status_code == 422
+    assert advice_calls == []
+    # An invalid request leaves the participant's one daily slot available.
+    assert post(_ADVICE, _INPUT).status_code == 200
+    assert len(advice_calls) == 1
 
 
 def test_all_references_require_a_current_invite_with_matching_owner(beta):
