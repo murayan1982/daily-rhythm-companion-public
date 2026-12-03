@@ -35,6 +35,8 @@ const _failureNotices = <Object, String?>{
   200: null,
 };
 
+class _LoopbackHttpOverrides extends HttpOverrides {}
+
 Future<void> _tap(WidgetTester tester, String label) async {
   final target = find.text(label);
   await tester.ensureVisible(target);
@@ -498,6 +500,107 @@ void main() {
     expect(find.text(_fallback), findsNothing);
     expect(calls, 1);
   });
+
+  const userQuotaNotice = '日次枠が切り替わる午前9時（日本時間）以降にお試しください';
+  const globalQuotaNotice = '日次枠と月次の残額を接続先の運用者に確認してください';
+  const userQuotaBody = '{"detail":"user_quota_exceeded"}';
+  final quotaCases = [
+    (name: 'user quota', body: userQuotaBody, notice: userQuotaNotice),
+    (
+      name: 'global quota',
+      body: '{"detail":"global_quota_exceeded"}',
+      notice: globalQuotaNotice,
+    ),
+    (
+      name: 'unknown detail',
+      body: '{"detail":"unknown_quota"}',
+      notice: _failureNotices[429]!,
+    ),
+    (
+      name: 'malformed JSON',
+      body: '{"detail":"user_quota_exceeded"',
+      notice: _failureNotices[429]!,
+    ),
+    (name: 'empty body', body: '', notice: _failureNotices[429]!),
+    (
+      name: 'oversized UTF-8 body',
+      body: jsonEncode({
+        'detail': 'user_quota_exceeded',
+        'padding': List.filled(1400, 'あ').join(),
+      }),
+      notice: _failureNotices[429]!,
+    ),
+  ];
+  for (final quotaCase in quotaCases) {
+    testWidgets('429 ${quotaCase.name} shows only fixed guidance', (
+      tester,
+    ) async {
+      await _mount(
+        tester,
+        (_, _, _) async => (status: 429, body: quotaCase.body),
+      );
+      await _selectAndEnterToken(tester);
+      await _tap(tester, _generate);
+
+      expect(find.text(_fallback), findsOneWidget);
+      expect(_localBody, findsOneWidget);
+      for (final notice in [
+        userQuotaNotice,
+        globalQuotaNotice,
+        _failureNotices[429]!,
+      ]) {
+        expect(
+          find.text(notice),
+          notice == quotaCase.notice ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(find.textContaining('quota_exceeded'), findsNothing);
+      expect(find.textContaining('unknown_quota'), findsNothing);
+    });
+  }
+
+  test(
+    'HTTP client bounds 429 bodies by bytes and rejects invalid UTF-8',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final bytes = utf8.encode(userQuotaBody);
+      final replies = [
+        [...bytes, ...List.filled(4096 - bytes.length, 32)],
+        [...bytes, ...List.filled(4097 - bytes.length, 32)],
+        [...bytes, 255],
+      ].iterator;
+      server.listen((request) async {
+        await request.drain<void>();
+        if (replies.moveNext()) {
+          request.response
+            ..statusCode = HttpStatus.tooManyRequests
+            ..add(replies.current);
+        }
+        await request.response.close();
+      });
+      final client = InviteAdviceClient(
+        endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/advice'),
+      );
+      for (final failure in [
+        ProductionAdviceFailure.userQuota,
+        ProductionAdviceFailure.quota,
+        ProductionAdviceFailure.quota,
+      ]) {
+        await expectLater(
+          HttpOverrides.runWithHttpOverrides(
+            () => client.generate(
+              mood: ProductionMood.energetic,
+              character: ProductionCharacter.gentleMina,
+              token: 'synthetic-invite',
+            ),
+            _LoopbackHttpOverrides(),
+          ),
+          throwsA(failure),
+        );
+      }
+    },
+  );
 
   for (final MapEntry(key: failure, value: expectedNotice)
       in _failureNotices.entries) {
